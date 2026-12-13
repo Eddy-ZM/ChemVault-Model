@@ -62,7 +62,9 @@
     "postcss": "$postcss",
     "@electron/asar": "4.3.4",
     "minimatch@>=7 <11": "11.0.13",
-    "glob@7": "14.0.9",
+    "rimraf@2.6.3": {
+      "glob": "14.0.9"
+    },
     "tar@7": "8.1.8"
   },
   "build": {

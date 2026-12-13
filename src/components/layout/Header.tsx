@@ -1,36 +1,60 @@
+'use client';
+
 import Image from 'next/image';
 import Link from 'next/link';
+import Script from 'next/script';
+import { usePathname } from 'next/navigation';
+import { createElement, useEffect, useState } from 'react';
 import { AuthButton } from '@/components/auth/AuthButton';
 
+const navigation = [
+  { href: '/', label: 'Overview' },
+  { href: '/molecule', label: 'Workspace' },
+  { href: '/molecules', label: 'My Molecules' }
+] as const;
+
 export function Header() {
+  const current = usePathname().replace(/\/$/, '') || '/';
+  const [desktop, setDesktop] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    setDesktop(Boolean(window.chemVaultDesktop?.isDesktop));
+  }, []);
+
+  // Electron serves the export on a random loopback port. Public links must
+  // open in the system browser, without the local web preview port mapping.
   return (
-    <header className="cv-site-header sticky top-0 z-40 border-b backdrop-blur-xl">
-      <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3">
-        <Link href="/" className="cv-site-brand flex min-w-0 items-center gap-3">
-          <Image
-            src="/brand/chemvault-logo.png"
-            alt="ChemVault logo"
-            width={36}
-            height={36}
-            priority
-            unoptimized
-            className="h-9 w-9 rounded-md object-contain"
-          />
-          <span className="truncate text-sm font-bold tracking-tight sm:text-base">ChemVault Molecule Studio</span>
-        </Link>
-        <nav className="cv-site-nav hidden items-center gap-5 text-sm font-medium md:flex" aria-label="Main navigation">
-          <Link href="/molecule" className="transition hover:text-sky-700">
-            Molecule Studio
-          </Link>
-          <a href="https://docs.chemvault.science/manual/molecule-studio/" target="_blank" rel="noopener noreferrer" className="transition hover:text-sky-700">
-            Docs
+    <>
+      {desktop === false && <Script src="/cv/suite.js" strategy="afterInteractive" />}
+      <a className="studio-skip" href="#main">Skip to content</a>
+      <header className="cv-bar studio-header">
+        {desktop ? (
+          <a className="studio-desktop-brand" href="https://chemvault.science/">
+            <Image src="/cv/mark.svg" alt="" width={26} height={28} />
+            ChemVault
+            <span>Molecule Studio</span>
           </a>
-          <Link href="/" className="transition hover:text-sky-700">
-            About
-          </Link>
+        ) : (
+          createElement('cv-products', { site: 'model' },
+            <a href="https://chemvault.science/" className="studio-fallback">ChemVault · Molecule Studio</a>
+          )
+        )}
+        <nav aria-label="Molecule Studio">
+          {navigation.map(({ href, label }) => (
+            <Link key={href} href={href} aria-current={current === href ? 'page' : undefined}>{label}</Link>
+          ))}
         </nav>
-        <AuthButton />
-      </div>
-    </header>
+        <div className="studio-session">
+          {desktop ? (
+            <a href="https://docs.chemvault.science/manual/molecule-studio/" className="studio-help">Help</a>
+          ) : (
+            createElement('cv-tools', { site: 'model', 'help-only': '' },
+              <a className="studio-fallback" href="https://docs.chemvault.science/manual/molecule-studio/">Help</a>
+            )
+          )}
+          <AuthButton />
+        </div>
+      </header>
+    </>
   );
 }

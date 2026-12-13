@@ -1,20 +1,8 @@
-import type { Metadata } from 'next';
 import { MoleculeStudio } from '@/components/molecule/MoleculeStudio';
+import { studioMetadata } from '../studioMetadata';
+import './workspace.css';
 
-const title = 'ChemVault Molecule Studio';
-const description = 'Search, visualise and analyse molecules in 3D with ChemVault.';
-
-export const metadata: Metadata = {
-  title,
-  description,
-  openGraph: {
-    title,
-    description,
-    type: 'website',
-    siteName: 'ChemVault Molecule Studio',
-    url: 'https://model.chemvault.science/molecule'
-  }
-};
+export const metadata = studioMetadata('/molecule/', 'Workspace', 'Search, draw and import molecular structures. Inspect conformations in 3D, review structure details and export files.');
 
 export default function MoleculePage() {
   return <MoleculeStudio />;

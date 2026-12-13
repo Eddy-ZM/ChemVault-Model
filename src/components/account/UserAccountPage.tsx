@@ -3,7 +3,7 @@
 import type { Route } from 'next';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AuthUser, useAuth, userApiUrl } from '@/components/auth/AuthProvider';
+import { AuthUser, canReachConfiguredUserApi, useAuth, userApiUrl } from '@/components/auth/AuthProvider';
 import { LoadingState } from '@/components/ui/LoadingState';
 import { UserPortalSection, buildRegisterUrl, buildUserPortalUrl } from '@/lib/auth/chemvaultUserLinks';
 import { downloadText } from '@/lib/chem/fileExport';
@@ -36,22 +36,22 @@ type MoleculeEntitlements = {
 const pageMeta: Record<AccountPage, AccountPageMeta> = {
   profile: {
     title: 'Profile',
-    eyebrow: 'ChemVault User profile',
-    description: 'View the identity, role, services and page access currently synced from ChemVault User.',
+    eyebrow: 'User Center profile',
+    description: 'View the identity, role, services and page access currently synced from User Center.',
     path: '/profile',
     portalSection: 'profile'
   },
   molecules: {
     title: 'My Molecules',
     eyebrow: 'Local molecule workspace',
-    description: 'Review projects and calculation records stored on this device, plus account capabilities reported by ChemVault User.',
+    description: 'Review projects and calculation records stored on this device, plus account capabilities reported by User Center.',
     path: '/molecules',
     portalSection: 'account'
   },
   settings: {
     title: 'Settings',
     eyebrow: 'Account settings',
-    description: 'Manage Molecule Studio account access through ChemVault User and review local web app configuration.',
+    description: 'Manage Molecule Studio account access through User Center and review local web app configuration.',
     path: '/settings',
     portalSection: 'settings'
   }
@@ -153,11 +153,11 @@ export function UserAccountPage({ page }: { page: AccountPage }) {
   }
 
   return (
-    <main className="mx-auto min-h-[calc(100vh-65px)] max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+    <main id="main" className="studio-account">
       <section className="mb-6 border-b border-slate-200 pb-6">
         <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
           <div className="max-w-3xl">
-            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-sky-700">{meta.eyebrow}</p>
+            <p className="text-sm font-semibold text-sky-700">{meta.eyebrow}</p>
             <h1 className="mt-3 text-3xl font-bold tracking-tight text-slate-950 sm:text-4xl">{meta.title}</h1>
             <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-600">{meta.description}</p>
           </div>
@@ -170,27 +170,20 @@ export function UserAccountPage({ page }: { page: AccountPage }) {
                 disabled={syncing || loading || entitlementsLoading}
                 className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-sky-300 hover:text-sky-700 disabled:cursor-not-allowed disabled:opacity-60"
               >
-                {syncing || entitlementsLoading ? 'Refreshing' : 'Refresh from User System'}
+                {syncing || entitlementsLoading ? 'Refreshing' : 'Refresh from User Center'}
               </button>
             ) : null}
-            <a
-              href={user ? userPortalUrl : registerUrl}
-              className="rounded-xl bg-slate-950 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-800"
-            >
-              {user ? 'Open in User System' : 'Create account'}
-            </a>
+            {user && <a href={userPortalUrl} className="cv-btn cv-primary">Open in User Center</a>}
           </div>
         </div>
       </section>
 
-      <nav className="mb-6 flex gap-2 overflow-x-auto rounded-2xl border border-slate-200 bg-white p-2 shadow-sm" aria-label="Account navigation">
+      <nav className="studio-account-tabs" aria-label="Account navigation">
         {accountTabs.map((item) => (
           <Link
             key={item.page}
             href={item.href}
-            className={`whitespace-nowrap rounded-xl px-4 py-2 text-sm font-semibold transition ${
-              item.page === page ? 'bg-slate-950 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-950'
-            }`}
+            aria-current={item.page === page ? 'page' : undefined}
           >
             {item.label}
           </Link>
@@ -265,7 +258,7 @@ function AccountSummary({
 }) {
   return (
     <section className="mb-6 grid gap-4 lg:grid-cols-[1.15fr_0.85fr]">
-      <Panel title="User System Identity" subtitle="This panel reflects the current ChemVault User session.">
+      <Panel title="User Center Identity" subtitle="This panel reflects the current User Center session.">
         <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
           <div className="grid h-20 w-20 shrink-0 place-items-center rounded-2xl bg-slate-950 text-xl font-bold uppercase text-white shadow-sm">
             {initials(user)}
@@ -280,16 +273,16 @@ function AccountSummary({
           </div>
         </div>
         <div className="mt-5 grid gap-3 sm:grid-cols-3">
-          <Metric label="Services" value={services.length ? String(services.length) : '1'} />
+          <Metric label="Services" value={services.length ? String(services.length) : '0'} />
           <Metric label="Permissions" value={permissions.length ? String(permissions.length) : 'N/A'} />
           <Metric label="Last sync" value={lastSyncedAt ? formatDateTime(lastSyncedAt) : 'Not synced'} />
         </div>
       </Panel>
 
-      <Panel title="Account Actions" subtitle="Account changes are managed in ChemVault User.">
+      <Panel title="Account Actions" subtitle="Account changes are managed in User Center.">
         <div className="grid gap-3">
           <a href={userPortalUrl} className="rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-700 transition hover:border-sky-300 hover:text-sky-700">
-            Open current page in ChemVault User
+            Open current page in User Center
           </a>
           <Link href="/molecule" className="rounded-xl bg-slate-950 px-4 py-3 text-center text-sm font-semibold text-white transition hover:bg-slate-800">
             Open Molecule Studio
@@ -324,16 +317,16 @@ function ProfileContent({
 }) {
   return (
     <section className="grid gap-4 lg:grid-cols-2">
-      <Panel title="Profile Details" subtitle="Identity fields returned by ChemVault User.">
+      <Panel title="Profile Details" subtitle="Identity fields returned by User Center.">
         <InfoRow label="Display name" value={user.name || 'Not set'} />
         <InfoRow label="Email" value={user.email} />
         <InfoRow label="User ID" value={user.id} mono />
         <InfoRow label="Role" value={user.role || user.systemRole || 'User'} />
         <InfoRow label="Membership" value={membershipTier} />
-        <InfoRow label="Provider" value={user.provider || 'ChemVault User'} />
+        <InfoRow label="Provider" value={user.provider || 'User Center'} />
         <InfoRow label="Last login" value={formatOptionalDate(user.lastLoginAt)} />
         <a href={profileUrl} className="mt-5 inline-flex rounded-xl bg-slate-950 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800">
-          Edit profile in User System
+          Edit profile in User Center
         </a>
       </Panel>
 
@@ -370,7 +363,7 @@ function MoleculesContent({
             <Metric label="Exports" value={formatQuota(quota?.exportsRemaining)} />
           </div>
           <p className="mt-4 text-sm leading-6 text-slate-600">
-            ChemVault User reports account capabilities and quotas. This version does not upload or synchronize local molecule projects or calculation
+            User Center reports account capabilities and quotas. This version does not upload or synchronize local molecule projects or calculation
             records automatically.
           </p>
         </Panel>
@@ -501,7 +494,7 @@ function SettingsContent({
 
   return (
     <section className="grid gap-4 lg:grid-cols-2">
-      <Panel title="Managed in ChemVault User" subtitle="Security and account preferences remain centralized in the user system.">
+      <Panel title="Managed in User Center" subtitle="Security and account preferences remain centralized in the user system.">
         <div className="grid gap-3">
           <ExternalAction href={profileUrl} title="Profile information" description="Name, email identity and account profile fields." />
           <ExternalAction href={securityUrl} title="Security and sign-in" description="Password, linked providers and account security controls." />
@@ -541,42 +534,32 @@ function SettingsContent({
 
 function SignedOutState({ loginHref, meta, registerUrl }: { loginHref: Route; meta: AccountPageMeta; registerUrl: string }) {
   return (
-    <section className="grid gap-4 lg:grid-cols-[1fr_0.75fr]">
-      <Panel title={`${meta.title} requires sign in`} subtitle="ChemVault User is the source of truth for account data.">
-        <p className="text-sm leading-6 text-slate-600">
-          Sign in to synchronize your profile, Molecule Studio permissions, services and account-managed settings with the user system.
-        </p>
-        <div className="mt-5 flex flex-wrap gap-3">
-          <Link href={loginHref} className="rounded-xl bg-slate-950 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800">
-            Sign in
-          </Link>
-          <a href={registerUrl} className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-sky-300 hover:text-sky-700">
-            Create account
-          </a>
-          <Link href="/molecule" className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50">
-            Open Molecule Studio
-          </Link>
+    <section className="studio-guest">
+      <div>
+        <h2>Sign in to open {meta.title}</h2>
+        <p>Your ChemVault account controls your profile and access. Molecular files and desktop calculation records stay on this device.</p>
+        <div className="studio-actions">
+          <Link href={loginHref} className="cv-btn cv-primary">Sign in</Link>
+          {canReachConfiguredUserApi() && <a href={registerUrl} className="cv-btn">Create account</a>}
         </div>
-      </Panel>
-      <Panel title="What sync includes" subtitle="Available after sign in.">
-        <div className="grid gap-3 text-sm text-slate-600">
-          <p>Profile identity and account role.</p>
-          <p>Molecule Studio service and page access.</p>
-          <p>Feature permissions, quota and library availability.</p>
-        </div>
-      </Panel>
+      </div>
+      <div>
+        <h2>Continue without an account</h2>
+        <p>Open files, draw structures and inspect molecules in 3D in the workspace.</p>
+        <Link href="/molecule">Open Molecule Studio</Link>
+      </div>
     </section>
   );
 }
 
 function AccountSkeleton({ title }: { title: string }) {
   return (
-    <main className="mx-auto min-h-[calc(100vh-65px)] max-w-7xl px-4 py-8 sm:px-6 lg:px-8" aria-label={`Loading ${title}`}>
+    <main id="main" className="studio-account" aria-label={`Loading ${title}`}>
       <div className="mb-6 h-32 rounded-2xl border border-slate-200 bg-white/80 p-6 shadow-sm">
         <LoadingState
           compact
           label={`Loading ${title}`}
-          description="Syncing account state from ChemVault User."
+          description="Syncing account state from User Center."
         />
       </div>
     </main>
@@ -664,7 +647,7 @@ function StatusBadge({ children, tone }: { children: React.ReactNode; tone: 'suc
 }
 
 function initials(user: AuthUser) {
-  const source = user.name || user.email || 'ChemVault User';
+  const source = user.name || user.email || 'User Center';
   const parts = source.split(/\s+/).filter(Boolean);
   if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`;
   return source.slice(0, 2);

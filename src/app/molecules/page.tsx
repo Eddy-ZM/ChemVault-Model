@@ -1,16 +1,8 @@
 import { UserAccountPage } from '@/components/account/UserAccountPage';
-import { Header } from '@/components/layout/Header';
+import { studioMetadata } from '../studioMetadata';
 
-export const metadata = {
-  title: 'My Molecules | ChemVault',
-  description: 'Molecule library access synchronized with ChemVault User.'
-};
+export const metadata = studioMetadata('/molecules/', 'My Molecules', 'Review local projects, calculation history and account access for Molecule Studio.');
 
 export default function MoleculesPage() {
-  return (
-    <>
-      <Header />
-      <UserAccountPage page="molecules" />
-    </>
-  );
+  return <UserAccountPage page="molecules" />;
 }

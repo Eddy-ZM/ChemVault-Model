@@ -1,16 +1,8 @@
 import { UserAccountPage } from '@/components/account/UserAccountPage';
-import { Header } from '@/components/layout/Header';
+import { studioMetadata } from '../studioMetadata';
 
-export const metadata = {
-  title: 'Settings | ChemVault',
-  description: 'ChemVault User settings synchronized with Molecule Studio.'
-};
+export const metadata = studioMetadata('/settings/', 'Settings', 'Manage account preferences and local Molecule Studio settings.');
 
 export default function SettingsPage() {
-  return (
-    <>
-      <Header />
-      <UserAccountPage page="settings" />
-    </>
-  );
+  return <UserAccountPage page="settings" />;
 }

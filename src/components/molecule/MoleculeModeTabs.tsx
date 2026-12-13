@@ -2,44 +2,12 @@
 
 export type MoleculeMode = 'search' | 'smiles' | 'draw' | 'upload' | 'pdb';
 
-export type MoleculeModeItem = {
-  id: MoleculeMode;
-  label: string;
-  title: string;
-  description: string;
-};
-
-export const MOLECULE_MODES: MoleculeModeItem[] = [
-  {
-    id: 'search',
-    label: 'Search',
-    title: 'Search by Name / CID',
-    description: 'Find compounds through PubChem by common name or compound identifier.'
-  },
-  {
-    id: 'smiles',
-    label: 'SMILES',
-    title: 'Enter SMILES',
-    description: 'Paste a chemical line notation and generate a molecular structure.'
-  },
-  {
-    id: 'draw',
-    label: 'Draw',
-    title: 'Draw Molecule',
-    description: 'Prepare a 2D structure with quick tools and an extensible sketcher area.'
-  },
-  {
-    id: 'upload',
-    label: 'Upload',
-    title: 'Upload Structure File',
-    description: 'Import MOL, SDF, XYZ, PDB, CIF, SMILES, or plain text structure files.'
-  },
-  {
-    id: 'pdb',
-    label: 'PDB',
-    title: 'Load PDB Structure',
-    description: 'Fetch protein and nucleic acid structures from RCSB PDB.'
-  }
+export const MOLECULE_MODES: Array<{ id: MoleculeMode; label: string }> = [
+  { id: 'search', label: 'Search' },
+  { id: 'smiles', label: 'SMILES' },
+  { id: 'draw', label: 'Draw' },
+  { id: 'upload', label: 'Upload' },
+  { id: 'pdb', label: 'PDB' }
 ];
 
 type Props = {
@@ -49,26 +17,18 @@ type Props = {
 
 export function MoleculeModeTabs({ activeMode, onChange }: Props) {
   return (
-    <div>
-      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white p-1 shadow-sm">
-        <div className="flex min-w-max gap-1">
-          {MOLECULE_MODES.map((mode) => {
-            const selected = activeMode === mode.id;
-            return (
-              <button
-                key={mode.id}
-                type="button"
-                onClick={() => onChange(mode.id)}
-                className={`min-h-11 rounded-lg px-4 py-2 text-sm font-medium transition ${
-                  selected ? 'bg-slate-950 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-950'
-                }`}
-              >
-                {mode.label}
-              </button>
-            );
-          })}
-        </div>
-      </div>
+    <div role="group" aria-label="Structure input" className="studio-modes">
+      {MOLECULE_MODES.map((mode) => (
+        <button
+          key={mode.id}
+          type="button"
+          onClick={() => onChange(mode.id)}
+          aria-pressed={activeMode === mode.id}
+          aria-controls="structure-input"
+        >
+          {mode.label}
+        </button>
+      ))}
     </div>
   );
 }

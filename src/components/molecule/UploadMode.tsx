@@ -49,6 +49,7 @@ export function UploadMode({ onLoadFile, loading, error }: Props) {
 
   const onFileInput = (event: ChangeEvent<HTMLInputElement>) => {
     chooseFile(event.target.files?.[0] ?? null);
+    event.target.value = '';
   };
 
   const onDrop = (event: DragEvent<HTMLDivElement>) => {
@@ -62,18 +63,24 @@ export function UploadMode({ onLoadFile, loading, error }: Props) {
       setLocalError('Choose a structure file before loading.');
       return;
     }
-    const content = await selectedFile.text();
+    let content: string;
+    try {
+      content = await selectedFile.text();
+    } catch {
+      setLocalError('This file could not be read. Choose it again or try another file.');
+      return;
+    }
     await onLoadFile({ content, format: inferFormatFromFilename(selectedFile.name), fileName: selectedFile.name, fileSize: selectedFile.size });
   };
 
   return (
-    <section className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+    <section className="studio-form">
       <div className="max-w-3xl">
-        <h2 className="text-2xl font-bold text-slate-950">Upload Structure File</h2>
-        <p className="mt-2 text-sm leading-6 text-slate-600">Import molecular structure files and visualise them in 3D.</p>
+        <h2 className="studio-input-title">Open a structure file</h2>
+        <p className="mt-2 text-sm leading-6 text-slate-600">Coordinate files open on this device. Loading SMILES text sends it to the online 3D generation service.</p>
       </div>
 
-      <div className="mt-5 grid gap-5 lg:grid-cols-[1fr_280px]">
+      <div className="studio-import">
         <div
           onDrop={onDrop}
           onDragOver={(event) => {
@@ -81,16 +88,16 @@ export function UploadMode({ onLoadFile, loading, error }: Props) {
             setDragging(true);
           }}
           onDragLeave={() => setDragging(false)}
-          className={`flex min-h-64 flex-col items-center justify-center rounded-3xl border-2 border-dashed p-8 text-center transition ${
+          className={`studio-dropzone ${
             dragging ? 'border-sky-500 bg-sky-50' : 'border-slate-300 bg-slate-50'
           }`}
         >
-          <p className="text-lg font-semibold text-slate-950">Drag and drop a structure file</p>
-          <p className="mt-2 max-w-xl text-sm leading-6 text-slate-600">Supported formats: {SUPPORTED_FORMATS.join(', ')}</p>
+          <p className="text-base font-semibold text-slate-950">Drop a file here or choose one</p>
+          <p className="mt-2 max-w-xl text-sm leading-6 text-slate-600">{SUPPORTED_FORMATS.join(', ')} · Up to 8 MB</p>
           <button
             type="button"
             onClick={() => inputRef.current?.click()}
-            className="mt-5 rounded-2xl bg-slate-950 px-5 py-3 text-sm font-semibold text-white hover:bg-slate-800"
+            className="cv-btn mt-4"
           >
             Choose File
           </button>
@@ -99,14 +106,15 @@ export function UploadMode({ onLoadFile, loading, error }: Props) {
             type="file"
             accept=".mol,.sdf,.xyz,.pdb,.cif,.smi,.smiles,.txt"
             onChange={onFileInput}
-            className="sr-only"
+            aria-label="Structure file"
+            hidden
           />
         </div>
 
-        <aside className="rounded-3xl border border-slate-200 bg-slate-50 p-4">
-          <p className="text-sm font-semibold text-slate-800">Current file</p>
+        <aside className="studio-selection">
+          <h3 className="text-sm font-semibold text-slate-800">Selected file</h3>
           {selectedFile ? (
-            <div className="mt-3 space-y-2 text-sm text-slate-700">
+            <div className="mt-2 space-y-1 text-sm text-slate-700" role="status">
               <p className="break-all font-semibold text-slate-950">{selectedFile.name}</p>
               <p>Size: {(selectedFile.size / 1024).toFixed(1)} KB</p>
               <p>Format: {fileFormat?.toUpperCase()}</p>
@@ -115,12 +123,12 @@ export function UploadMode({ onLoadFile, loading, error }: Props) {
             <p className="mt-3 text-sm text-slate-500">No file selected.</p>
           )}
 
-          <div className="mt-5 flex flex-col gap-2">
+          <div className="mt-4 flex flex-wrap gap-2">
             <button
               type="button"
               onClick={loadFile}
               disabled={!selectedFile || loading}
-              className="rounded-2xl bg-sky-700 px-4 py-3 text-sm font-semibold text-white hover:bg-sky-800 disabled:cursor-not-allowed disabled:opacity-50"
+              className="cv-btn cv-primary"
             >
               {loading ? 'Loading' : 'Load File'}
             </button>
@@ -131,7 +139,8 @@ export function UploadMode({ onLoadFile, loading, error }: Props) {
                 setLocalError(null);
                 if (inputRef.current) inputRef.current.value = '';
               }}
-              className="rounded-2xl border border-slate-300 px-4 py-3 text-sm font-semibold text-slate-700 hover:bg-white"
+              className="cv-btn"
+              disabled={!selectedFile || loading}
             >
               Clear File
             </button>
@@ -140,7 +149,7 @@ export function UploadMode({ onLoadFile, loading, error }: Props) {
       </div>
 
       {localError || error ? (
-        <p className="mt-4 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{localError || error}</p>
+        <p role="alert" className="cv-callout mt-4" data-state="error">{localError || error}</p>
       ) : null}
     </section>
   );

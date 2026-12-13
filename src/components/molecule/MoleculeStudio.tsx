@@ -1,6 +1,6 @@
 'use client';
 
-import Image from 'next/image';
+import { StudioDialog } from '@/components/ui/StudioDialog';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MoleculeApiPayload, MoleculeGenerationResponse, MoleculeProperties, PdbRecord } from '@/lib/chem/types';
 import { downloadText, fileNameForFormat, safeFileBaseName } from '@/lib/chem/fileExport';
@@ -8,7 +8,7 @@ import { createBrandedPngDataUrl } from '@/lib/chem/exportBranding';
 import { emptyProperties } from '@/lib/chem/moleculeUtils';
 import { normalizeSmiles } from '@/lib/chem/smiles';
 import { MoleculeViewerHandle } from '@/components/molecule/MoleculeViewer3D';
-import { MoleculeMode, MoleculeModeTabs } from '@/components/molecule/MoleculeModeTabs';
+import { MOLECULE_MODES, MoleculeMode, MoleculeModeTabs } from '@/components/molecule/MoleculeModeTabs';
 import { SearchMode } from '@/components/molecule/SearchMode';
 import { SmilesMode } from '@/components/molecule/SmilesMode';
 import { DrawMode } from '@/components/molecule/DrawMode';
@@ -18,7 +18,6 @@ import { ViewerPanel } from '@/components/molecule/ViewerPanel';
 import { MoleculePropertiesPanel } from '@/components/molecule/MoleculePropertiesPanel';
 import { DisplayControls, Representation } from '@/components/molecule/DisplayControls';
 import { ExportNameSource, ExportPanel } from '@/components/molecule/ExportPanel';
-import { AuthButton } from '@/components/auth/AuthButton';
 import { GlobalLoadingOverlay } from '@/components/ui/LoadingState';
 import { DataProcessingNotice } from '@/components/molecule/DataProcessingNotice';
 import { durationBucket, trackProductEvent } from '@/lib/productTelemetry';
@@ -64,7 +63,7 @@ export function MoleculeStudio() {
   const viewerRef = useRef<MoleculeViewerHandle>(null);
   const undoStack = useRef<string[]>([INITIAL_SMILES]);
   const redoStack = useRef<string[]>([]);
-  const initialPropertiesLoaded = useRef(false);
+  const output = useRef<HTMLElement>(null);
   const propertyCache = useRef(new Map<string, MoleculeProperties>());
   const searchResultCache = useRef(new Map<string, SearchCacheEntry>());
   const structureCache = useRef(new Map<string, string>());
@@ -95,6 +94,7 @@ export function MoleculeStudio() {
   const [exportNameSource, setExportNameSource] = useState<ExportNameSource>('auto');
   const [customExportName, setCustomExportName] = useState('');
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [viewerReady, setViewerReady] = useState(false);
   const [pdbMeta, setPdbMeta] = useState<{ pdbId?: string; title?: string | null; resolution?: number | null; experimentalMethod?: string | null } | undefined>(undefined);
   const allowCartoonRepresentation = activeMode === 'pdb' || structure.format === 'pdb' || structure.format === 'cif';
   const effectiveRepresentation = allowCartoonRepresentation || representation !== 'cartoon' ? representation : 'ball-and-stick';
@@ -136,10 +136,12 @@ export function MoleculeStudio() {
     }
   }, []);
 
+  // Editing and undo stay local. A draft should not replace the identity of
+  // the model on screen or cause a properties request before submission.
   const updateSmilesDraft = useCallback(
     (value: string) => {
       setSmiles(value);
-      setCurrentMolecule((prev) => ({ ...prev, smiles: value }));
+
       pushSmilesHistory(value);
     },
     [pushSmilesHistory]
@@ -148,16 +150,10 @@ export function MoleculeStudio() {
   const loadProperties = useCallback(
     async (value: string): Promise<MoleculeProperties | null> => {
       const normalized = normalizeSmiles(value);
-      if (!normalized.trim()) {
-        setProperties(emptyProperties());
-        return null;
-      }
+      if (!normalized.trim()) return null;
 
       const cached = propertyCache.current.get(normalized);
-      if (cached) {
-        setProperties(cached);
-        return cached;
-      }
+      if (cached) return cached;
 
       setLoadingProperties(true);
       try {
@@ -185,11 +181,9 @@ export function MoleculeStudio() {
           formalCharge: payload.formalCharge ?? null
         };
 
-        setProperties(nextProperties);
         propertyCache.current.set(normalized, nextProperties);
         return nextProperties;
       } catch (error) {
-        setProperties(emptyProperties());
         toast(error instanceof Error ? error.message : 'Property API failed', 'error');
         return null;
       } finally {
@@ -206,7 +200,7 @@ export function MoleculeStudio() {
     if (current) redoStack.current.push(current);
     if (previous !== undefined) {
       setSmiles(previous);
-      setCurrentMolecule((prev) => ({ ...prev, smiles: previous }));
+
     }
   }, []);
 
@@ -215,7 +209,7 @@ export function MoleculeStudio() {
     if (!next) return;
     undoStack.current.push(next);
     setSmiles(next);
-    setCurrentMolecule((prev) => ({ ...prev, smiles: next }));
+
   }, []);
 
   const clearStudio = useCallback(() => {
@@ -260,19 +254,19 @@ export function MoleculeStudio() {
         const [payload, nextProperties] = await Promise.all([generationPromise, propertiesPromise]);
 
         syncViewer(payload.data, 'sdf');
-        setCurrentMolecule((prev) => ({
-          ...prev,
+        setProperties(nextProperties ?? emptyProperties());
+        setCurrentMolecule({
           ...metadata,
           source,
           name: metadata.name || (source === 'draw' ? 'Drawn molecule' : source === 'upload' ? 'Imported SMILES' : 'SMILES molecule'),
           smiles: nextSmiles,
-          cid: metadata.cid ?? payload.cid ?? prev.cid ?? null,
-          formula: nextProperties?.formula ?? metadata.formula ?? prev.formula ?? null,
-          molecularWeight: nextProperties?.molecularWeight ?? metadata.molecularWeight ?? prev.molecularWeight ?? null,
+          cid: metadata.cid ?? payload.cid ?? null,
+          formula: nextProperties?.formula ?? metadata.formula ?? null,
+          molecularWeight: nextProperties?.molecularWeight ?? metadata.molecularWeight ?? null,
           structureData: payload.data,
           structureFormat: 'sdf',
           pdbId: null
-        }));
+        });
         setPdbMeta(undefined);
         toast(`3D model loaded (${payload.method})`, 'success');
         void trackProductEvent('structure_generation_completed', {
@@ -318,7 +312,7 @@ export function MoleculeStudio() {
 
       setSmiles(nextSmiles);
       pushSmilesHistory(nextSmiles);
-      setCurrentMolecule({
+      const record: CurrentMolecule = {
         source: 'search',
         name: result.name || result.matchedName || fallbackName,
         smiles: nextSmiles,
@@ -329,24 +323,23 @@ export function MoleculeStudio() {
         cid: result.cid ?? null,
         structureData: null,
         structureFormat: 'sdf'
-      });
+      };
 
       if (result.cid) {
         const [nextProperties, structureData] = await Promise.all([loadProperties(nextSmiles), fetchStructureForCid(result.cid)]);
         syncViewer(structureData, 'sdf');
-        setCurrentMolecule((prev) => ({
-          ...prev,
-          formula: prev.formula ?? nextProperties?.formula ?? null,
-          molecularWeight: prev.molecularWeight ?? nextProperties?.molecularWeight ?? null,
-          structureData,
-          structureFormat: 'sdf'
-        }));
+        setProperties(nextProperties ?? emptyProperties());
+        setCurrentMolecule({
+          ...record,
+          formula: record.formula ?? nextProperties?.formula ?? null,
+          molecularWeight: record.molecularWeight ?? nextProperties?.molecularWeight ?? null,
+          structureData
+        });
+        setPdbMeta(undefined);
+        toast('PubChem result loaded.', 'success');
       } else {
-        await generate3DFromSmiles(nextSmiles, 'search', { name: result.name || result.matchedName || fallbackName, cid: result.cid ?? null }, 'search');
+        await generate3DFromSmiles(nextSmiles, 'search', record, 'search');
       }
-
-      setPdbMeta(undefined);
-      toast('PubChem result loaded.', 'success');
     },
     [fetchStructureForCid, generate3DFromSmiles, loadProperties, pushSmilesHistory, syncViewer, toast]
   );
@@ -497,7 +490,6 @@ export function MoleculeStudio() {
           if (structureFormat === 'pdb') {
             setRepresentation('cartoon');
           }
-          toast(`${fileName} loaded.`, 'success');
           return;
         }
 
@@ -570,8 +562,8 @@ export function MoleculeStudio() {
         ? `CID_${currentMolecule.cid}`
         : currentMolecule.inchikey || '';
     const sourceFileBaseName = stripFileExtension(currentMolecule.fileName);
-    const autoName =
-      firstExportValue(currentMolecule.name, identifier, currentMolecule.smiles, smiles, sourceFileBaseName) || 'molecule';
+    const name = currentMolecule.name === currentMolecule.fileName ? sourceFileBaseName : currentMolecule.name;
+    const autoName = firstExportValue(name, identifier, currentMolecule.smiles, smiles, sourceFileBaseName) || 'molecule';
 
     if (exportNameSource === 'custom') {
       return safeFileBaseName(customExportName.trim() || autoName);
@@ -615,10 +607,11 @@ export function MoleculeStudio() {
   );
 
   const exportSmiles = useCallback(() => exportFile(smiles, 'smi'), [exportFile, smiles]);
-  const exportMol = useCallback(() => exportFile(structure.data, 'mol'), [exportFile, structure.data]);
-  const exportSdf = useCallback(() => exportFile(structure.data, 'sdf'), [exportFile, structure.data]);
-  const exportXyz = useCallback(() => exportFile(structure.data, 'xyz'), [exportFile, structure.data]);
-  const exportPdb = useCallback(() => exportFile(structure.data, 'pdb'), [exportFile, structure.data]);
+  // The viewer stores source coordinates, not a cross-format conversion.
+  const exportStructure = useCallback(
+    () => exportFile(structure.data, structure.format),
+    [exportFile, structure]
+  );
 
   const exportPng = useCallback(async () => {
     setLoadingExport(true);
@@ -649,6 +642,8 @@ export function MoleculeStudio() {
 
   useEffect(() => {
     const keyDown = (event: KeyboardEvent) => {
+      if (document.querySelector('dialog[open]') || event.composedPath().some((node) => node instanceof HTMLDialogElement)) return;
+      if (event.target instanceof HTMLElement && event.target.matches('input, textarea, [contenteditable]')) return;
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z' && !event.shiftKey) {
         event.preventDefault();
         handleUndo();
@@ -679,7 +674,10 @@ export function MoleculeStudio() {
   }, [background, effectiveRepresentation, showAtomLabels, showHydrogens, structure.data, structure.format]);
 
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get('workflow') === 'quantum') {
+    const params = new URLSearchParams(window.location.search);
+    const mode = MOLECULE_MODES.find(({ id }) => id === params.get('mode'));
+    if (mode) setActiveMode(mode.id);
+    if (params.get('workflow') === 'quantum') {
       setDetailsOpen(true);
     }
   }, []);
@@ -691,11 +689,10 @@ export function MoleculeStudio() {
   }, [allowCartoonRepresentation, representation]);
 
   useEffect(() => {
-    if (!initialPropertiesLoaded.current && smiles && !loadingProperties) {
-      initialPropertiesLoaded.current = true;
-      loadProperties(smiles);
+    if (structure.data && window.matchMedia('(max-width: 899px)').matches) {
+      output.current?.scrollIntoView({ block: 'start' });
     }
-  }, [loadProperties, loadingProperties, smiles]);
+  }, [structure]);
 
   const sourceLabel = useMemo(() => {
     if (currentMolecule.source === 'pdb') return currentMolecule.pdbId ? `Loaded PDB ${currentMolecule.pdbId}` : 'Protein structure workflow';
@@ -707,11 +704,10 @@ export function MoleculeStudio() {
   const exportAvailability = useMemo(
     () => ({
       smiles: Boolean(smiles.trim()),
-      structure: Boolean(structure.data),
-      pdb: structure.format === 'pdb' && Boolean(structure.data),
-      image: Boolean(structure.data)
+      structure: structure.data ? structure.format : null,
+      image: viewerReady && Boolean(structure.data)
     }),
-    [smiles, structure.data, structure.format]
+    [smiles, structure.data, structure.format, viewerReady]
   );
 
   const globalLoading = useMemo(() => {
@@ -731,66 +727,16 @@ export function MoleculeStudio() {
   }, []);
 
   return (
-    <div className="h-screen overflow-hidden bg-slate-100">
-      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-[1800px] flex-col gap-3 px-3 py-3 md:flex-row md:items-center md:justify-between md:px-4">
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-2 text-base font-bold tracking-tight text-slate-950" aria-label="ChemVault Molecule Studio">
-              <Image
-                src="/brand/chemvault-logo.png"
-                alt="ChemVault logo"
-                width={32}
-                height={32}
-                priority
-                unoptimized
-                className="h-8 w-8 rounded-md object-contain"
-              />
-              <span>ChemVault</span>
-            </div>
-            <span className="h-5 w-px bg-slate-200" />
-            <span className="text-sm font-medium text-slate-600">Molecule Studio</span>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-            <span className="hidden rounded-md border border-slate-200 bg-slate-50 px-2 py-1 sm:inline-flex">2D editor</span>
-            <span className="hidden rounded-md border border-slate-200 bg-slate-50 px-2 py-1 sm:inline-flex">3D viewer</span>
-            <span className="hidden rounded-md border border-slate-200 bg-slate-50 px-2 py-1 lg:inline-flex">PubChem / PDB</span>
-            <AuthButton />
-          </div>
-        </div>
-      </header>
-
-      <main className="mx-auto flex h-[calc(100vh-61px)] max-w-[1800px] flex-col px-3 py-3 md:px-4">
-        <section className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
+    <div className="studio-workspace">
+      <main id="main">
+        <div className="studio-toolstrip">
+          <h1 className="sr-only">2D Input Workspace</h1>
           <MoleculeModeTabs activeMode={activeMode} onChange={setActiveMode} />
-          <div className="overflow-x-auto">
-            <ExportPanel
-              available={exportAvailability}
-              customName={customExportName}
-              namePreview={exportBaseName}
-              nameSource={exportNameSource}
-              loadingExport={loadingExport}
-              onCustomNameChange={setCustomExportName}
-              onExportSmiles={exportSmiles}
-              onExportMol={exportMol}
-              onExportSdf={exportSdf}
-              onExportXyz={exportXyz}
-              onExportPdb={exportPdb}
-              onExportPng={exportPng}
-              onNameSourceChange={setExportNameSource}
-            />
-          </div>
-        </section>
-        <DataProcessingNotice />
+          <DataProcessingNotice />
+        </div>
 
-        <section className="mt-3 grid min-h-0 flex-1 gap-3 xl:grid-cols-[minmax(430px,0.95fr)_minmax(0,1.05fr)]">
-          <div className="min-h-0 animate-fade overflow-auto rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
-            <div className="mb-3 flex items-center justify-between border-b border-slate-200 pb-3">
-              <div>
-                <h1 className="text-sm font-semibold text-slate-950">2D Input Workspace</h1>
-                <p className="mt-1 text-xs text-slate-500">Choose a workflow, then send the structure to the 3D viewer.</p>
-              </div>
-              <span className="rounded-md bg-slate-100 px-2 py-1 text-xs font-medium capitalize text-slate-600">{activeMode}</span>
-            </div>
+        <div className="studio-panes" data-mode={activeMode}>
+          <div className="studio-input" id="structure-input">
             {activeMode === 'search' ? <SearchMode onSearch={loadByQuery} loading={loadingSearch} error={modeErrors.search} /> : null}
             {activeMode === 'smiles' ? (
               <SmilesMode
@@ -819,64 +765,61 @@ export function MoleculeStudio() {
             {activeMode === 'pdb' ? <PdbMode onLoadPdb={loadPdb} loading={loadingPdb} error={modeErrors.pdb} metadata={pdbMeta} /> : null}
           </div>
 
-          <div className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
-            <div className="flex shrink-0 items-center justify-between border-b border-slate-200 pb-3">
-              <div>
-                <h2 className="text-sm font-semibold text-slate-950">3D Output Workspace</h2>
-                <p className="mt-1 text-xs text-slate-500">Inspect geometry, properties, display settings, and exports.</p>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setDetailsOpen(true)}
-                  className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-sky-300 hover:text-sky-800"
-                >
-                  Structure Details
-                </button>
-                <span className={`rounded-md px-2 py-1 text-xs font-medium ${structure.data ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>
-                  {structure.data ? 'Loaded' : 'Empty'}
-                </span>
-              </div>
+          <section ref={output} className="studio-output" aria-labelledby="viewer-title">
+            <div className="studio-output-heading">
+              <h2 id="viewer-title">3D viewer</h2>
+              <button type="button" onClick={() => setDetailsOpen(true)} className="cv-btn" aria-haspopup="dialog">
+                Structure Details
+              </button>
             </div>
-            <div className="mt-3 min-h-0 flex-1">
-              <ViewerPanel
-                ref={viewerRef}
-                loading={loading3D || loadingSearch || loadingPdb || loadingUpload}
-                hasStructure={Boolean(structure.data)}
-                sourceLabel={sourceLabel}
-                initialRepresentation={effectiveRepresentation}
-                onReady={() => {
-                  if (structure.data) {
-                    viewerRef.current?.loadModel(structure.data, structure.format);
-                  }
-                }}
-              >
-                <DisplayControls
-                  representation={representation}
-                  background={background}
-                  showHydrogens={showHydrogens}
-                  showAtomLabels={showAtomLabels}
-                  allowCartoonRepresentation={allowCartoonRepresentation}
-                  onRepresentationChange={setRepresentation}
-                  onBackgroundChange={setBackground}
-                  onToggleHydrogens={() => setShowHydrogens((value) => !value)}
-                  onToggleAtomLabels={() => setShowAtomLabels((value) => !value)}
-                  onResetView={() => viewerRef.current?.resetView()}
-                />
-              </ViewerPanel>
-            </div>
-          </div>
-        </section>
+            <ViewerPanel
+              ref={viewerRef}
+              loading={loading3D || loadingSearch || loadingPdb || loadingUpload}
+              hasStructure={Boolean(structure.data)}
+              sourceLabel={sourceLabel}
+              initialRepresentation={effectiveRepresentation}
+              onReady={() => {
+                setViewerReady(true);
+                if (structure.data) {
+                  viewerRef.current?.loadModel(structure.data, structure.format);
+                }
+              }}
+            >
+              <DisplayControls
+                disabled={!viewerReady}
+                representation={representation}
+                background={background}
+                showHydrogens={showHydrogens}
+                showAtomLabels={showAtomLabels}
+                allowCartoonRepresentation={allowCartoonRepresentation}
+                onRepresentationChange={setRepresentation}
+                onBackgroundChange={setBackground}
+                onToggleHydrogens={() => setShowHydrogens((value) => !value)}
+                onToggleAtomLabels={() => setShowAtomLabels((value) => !value)}
+                onResetView={() => viewerRef.current?.resetView()}
+              />
+            </ViewerPanel>
+            <ExportPanel
+              available={exportAvailability}
+              customName={customExportName}
+              namePreview={exportBaseName}
+              nameSource={exportNameSource}
+              loadingExport={loadingExport}
+              onCustomNameChange={setCustomExportName}
+              onExportSmiles={exportSmiles}
+              onExportStructure={exportStructure}
+              onExportPng={exportPng}
+              onNameSourceChange={setExportNameSource}
+            />
+          </section>
+        </div>
       </main>
 
       {detailsOpen ? (
-        <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/45 p-4" role="dialog" aria-modal="true">
+        <StudioDialog titleId="structure-title" onDismiss={() => setDetailsOpen(false)}>
           <div className="flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
             <div className="sticky top-0 z-10 flex shrink-0 items-center justify-between gap-4 border-b border-slate-200 bg-white px-4 py-3">
-              <div>
-                <h2 className="text-lg font-bold text-slate-950">Structure Details</h2>
-                <p className="mt-1 text-xs text-slate-500">Identifiers, properties, and copied notations for the current structure.</p>
-              </div>
+              <h2 id="structure-title" className="text-lg font-bold text-slate-950">Structure Details</h2>
               <button
                 type="button"
                 onClick={() => setDetailsOpen(false)}
@@ -894,17 +837,17 @@ export function MoleculeStudio() {
               />
             </div>
           </div>
-        </div>
+        </StudioDialog>
       ) : null}
 
       {searchCandidateState ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4" role="dialog" aria-modal="true" aria-labelledby="search-candidates-title">
+        <StudioDialog titleId="search-candidates-title" onDismiss={() => setSearchCandidateState(null)}>
           <div className="flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
             <div className="flex shrink-0 items-start justify-between gap-4 border-b border-slate-200 px-5 py-4">
               <div>
                 <h2 id="search-candidates-title" className="text-lg font-bold text-slate-950">Choose a PubChem compound</h2>
                 <p className="mt-1 text-sm text-slate-600">
-                  Search is now tolerant of aliases and close spellings. Select the exact substance for{' '}
+                  Check the compound and CID for{' '}
                   <span className="font-semibold text-slate-800">{searchCandidateState.query}</span>.
                 </p>
               </div>
@@ -953,12 +896,12 @@ export function MoleculeStudio() {
               </div>
             </div>
           </div>
-        </div>
+        </StudioDialog>
       ) : null}
 
-      <div className="pointer-events-none fixed right-4 top-4 z-50 flex flex-col gap-2 md:right-6">
+      <div className="studio-toasts" role="status">
         {toastMessages.map((item) => (
-          <div key={item.id} className={`toast pointer-events-auto max-w-[min(80vw,360px)] border ${toastClass(item.level)} bg-white/95`}>
+          <div key={item.id} className={`toast ${toastClass(item.level)}`}>
             <span>{item.text}</span>
           </div>
         ))}
@@ -975,9 +918,11 @@ export function MoleculeStudio() {
 
 function mimeForFormat(format: 'smi' | StructureFormat) {
   if (format === 'smi') return 'text/plain';
-  if (format === 'mol' || format === 'sdf') return 'chemical/x-mdl-molfile';
+  if (format === 'mol') return 'chemical/x-mdl-molfile';
+  if (format === 'sdf') return 'chemical/x-mdl-sdfile';
   if (format === 'xyz') return 'chemical/x-xyz';
-  if (format === 'pdb' || format === 'cif') return 'chemical/x-pdb';
+  if (format === 'pdb') return 'chemical/x-pdb';
+  if (format === 'cif') return 'chemical/x-cif';
   return 'text/plain';
 }
 

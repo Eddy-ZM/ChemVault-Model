@@ -153,7 +153,7 @@ function isDesktopRuntime() {
   return typeof window !== 'undefined' && Boolean(window.chemVaultDesktop?.isDesktop);
 }
 
-function canReachConfiguredUserApi() {
+export function canReachConfiguredUserApi() {
   if (typeof window === 'undefined' || isDesktopRuntime()) return true;
   try {
     const configured = new URL(USER_ORIGIN);

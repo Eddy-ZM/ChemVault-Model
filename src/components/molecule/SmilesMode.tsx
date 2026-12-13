@@ -37,19 +37,21 @@ export function SmilesMode({ value, onValueChange, onLoad, onClear, onCopy, load
   };
 
   return (
-    <section className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+    <section className="studio-form">
       <div className="max-w-3xl">
-        <h2 className="text-2xl font-bold text-slate-950">Enter SMILES</h2>
+        <h2 className="studio-input-title">Enter SMILES</h2>
         <p className="mt-2 text-sm leading-6 text-slate-600">
-          Paste a line notation string to create or resolve a 3D molecular model. This input is separate from PubChem name search.
+          Editing stays on this device. Load SMILES sends the notation for 3D generation and property lookup.
         </p>
       </div>
 
       <form onSubmit={submit} className="mt-5 space-y-4">
+        <label htmlFor="smiles-entry">SMILES notation</label>
         <textarea
+          id="smiles-entry"
           value={draft}
           onChange={(event) => updateDraft(event.target.value)}
-          className="min-h-40 w-full rounded-3xl border border-slate-300 bg-white p-4 font-mono text-sm leading-6 outline-none focus:border-sky-500 focus:ring-4 focus:ring-sky-100"
+          className="studio-smiles cv-field"
           placeholder="Paste or type a SMILES string, e.g. CCO or c1ccccc1"
           spellCheck={false}
         />
@@ -57,7 +59,7 @@ export function SmilesMode({ value, onValueChange, onLoad, onClear, onCopy, load
           <button
             type="submit"
             disabled={loading}
-            className="rounded-2xl bg-sky-700 px-5 py-3 text-sm font-semibold text-white transition hover:bg-sky-800 disabled:cursor-not-allowed disabled:opacity-50"
+            className="cv-btn cv-primary"
           >
             {loading ? 'Loading' : 'Load SMILES'}
           </button>
@@ -67,7 +69,7 @@ export function SmilesMode({ value, onValueChange, onLoad, onClear, onCopy, load
               updateDraft('');
               onClear();
             }}
-            className="rounded-2xl border border-slate-300 px-5 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+            className="cv-btn"
           >
             Clear
           </button>
@@ -75,24 +77,24 @@ export function SmilesMode({ value, onValueChange, onLoad, onClear, onCopy, load
             type="button"
             onClick={() => onCopy?.(draft)}
             disabled={!draft.trim()}
-            className="rounded-2xl border border-slate-300 px-5 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+            className="cv-btn"
           >
             Copy SMILES
           </button>
         </div>
       </form>
 
-      {error ? <p className="mt-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p> : null}
+      {error ? <p role="alert" className="cv-callout mt-3" data-state="error">{error}</p> : null}
 
       <div className="mt-5">
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Common SMILES</p>
+        <p className="text-sm font-semibold text-slate-700">Common SMILES</p>
         <div className="mt-3 flex flex-wrap gap-2">
           {EXAMPLES.map((example) => (
             <button
               key={example.label}
               type="button"
               onClick={() => updateDraft(example.value)}
-              className="rounded-full border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 hover:border-sky-300 hover:text-sky-800"
+              className="cv-btn"
             >
               {example.label}
             </button>

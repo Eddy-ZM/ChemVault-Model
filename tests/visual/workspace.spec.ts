@@ -1,4 +1,14 @@
 import { expect, test } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+
+test.beforeEach(async ({ page, baseURL }) => {
+  // Exercise the real signed-out static preview. No authentication or
+  // chemistry responses are fabricated, and no requests can leave localhost.
+  await page.route('**/*', (route) => {
+    const request = new URL(route.request().url());
+    return request.origin === baseURL ? route.continue() : route.abort();
+  });
+});
 
 for (const route of [
   { name: 'home', path: '/' },
@@ -7,15 +17,13 @@ for (const route of [
   { name: 'molecules', path: '/molecules' },
 ]) {
   test(`${route.name} layout`, async ({ page }) => {
-    await page.route('**/api/product-events', (request) => request.fulfill({ status: 204, body: '' }));
-    await page.route('https://user.chemvault.science/**', (request) => request.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ user: null, allowed: false })
-    }));
     await page.goto(route.path, { waitUntil: 'networkidle' });
     await page.addStyleTag({ content: '*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; }' });
     await expect(page.locator('body')).toBeVisible();
+    await expect(page.getByRole('button', { name: /Switch products/ })).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Molecule Studio', exact: true })).toBeVisible();
+    await expect(page.getByRole('main')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
     await expect(page).toHaveScreenshot(`${route.name}.png`, {
       animations: 'disabled',
       fullPage: true,
@@ -25,23 +33,56 @@ for (const route of [
 }
 
 test('loaded molecule and structure details', async ({ page }) => {
-  await page.route('**/api/product-events', (request) => request.fulfill({ status: 204, body: '' }));
-  await page.route('https://user.chemvault.science/**', (request) => request.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ user: null }) }));
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
   await page.goto('/molecule', { waitUntil: 'networkidle' });
   await page.getByRole('button', { name: 'Upload', exact: true }).first().click();
-  await page.locator('input[type="file"]').setInputFiles({
-    name: 'water.xyz',
-    mimeType: 'chemical/x-xyz',
-    buffer: Buffer.from('3\nVisual regression fixture: water\nO 0.000000 0.000000 0.000000\nH 0.000000 0.757000 0.586000\nH 0.000000 -0.757000 0.586000\n')
-  });
+  const water = Buffer.from('3\nVisual regression fixture: water\nO 0.000000 0.000000 0.000000\nH 0.000000 0.757000 0.586000\nH 0.000000 -0.757000 0.586000\n');
+  await page.locator('input[type="file"]').setInputFiles({ name: 'water.xyz', mimeType: 'chemical/x-xyz', buffer: water });
   await page.getByRole('button', { name: 'Load File' }).click();
   await page.getByText('Structure loaded', { exact: true }).first().waitFor();
+  const downloadPromise = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'XYZ', exact: true }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toMatch(/\.xyz$/u);
+  expect(await readFile(await download.path())).toEqual(water);
+  await expect(page.getByRole('button', { name: /^(Molfile|MOL|SDF)$/ })).toHaveCount(0);
   await page.getByRole('button', { name: 'Structure Details' }).click();
-  await page.getByRole('dialog').waitFor();
+  await page.getByRole('dialog', { name: 'Structure Details' }).waitFor();
   await page.addStyleTag({ content: '*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; }' });
   await expect(page).toHaveScreenshot('workspace-loaded-details.png', {
     animations: 'disabled',
     fullPage: true,
     maxDiffPixelRatio: 0.01
   });
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await page.getByRole('button', { name: 'Draw', exact: true }).first().click();
+  await expect(page.locator('.studio-renderer canvas').first()).toBeVisible();
+  await page.getByRole('navigation', { name: 'Molecule Studio', exact: true }).getByRole('link', { name: 'My Molecules' }).click();
+  await expect(page.locator('.studio-guest')).toBeVisible();
+  expect(errors).toEqual([]);
 });
+
+for (const mode of [
+  { id: 'smiles', editor: '#smiles-entry', action: 'Load SMILES' },
+  { id: 'draw', editor: '#draw-smiles', action: 'Generate 3D Model' }
+]) {
+  test(`${mode.id} only submits chemistry requests after confirmation`, async ({ page }) => {
+    const requests: string[] = [];
+    page.on('request', (request) => {
+      const path = new URL(request.url()).pathname;
+      if (path.startsWith('/api/chem/')) requests.push(path);
+    });
+    await page.goto('/molecule/?mode=' + mode.id, { waitUntil: 'networkidle' });
+    await page.locator(mode.editor).fill('CCO');
+    await page.waitForLoadState('networkidle');
+    await page.getByRole('button', { name: 'Structure Details' }).click();
+    await page.getByRole('dialog').waitFor();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    expect(requests).toEqual([]);
+    await page.getByRole('button', { name: mode.action, exact: true }).click();
+    await expect.poll(() => [...requests].sort()).toEqual(['/api/chem/generate-3d', '/api/chem/properties']);
+  });
+}

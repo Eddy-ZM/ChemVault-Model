@@ -14,6 +14,7 @@
     "dev:desktop": "npm run build && node scripts/ensure-electron-binary.cjs && electron .",
     "prebuild": "npm run prepare:assets",
     "build": "next build",
+    "postbuild": "node scripts/normalize-export-segments.cjs",
     "build:desktop": "npm run build && npm run notices:generate && node scripts/ensure-electron-binary.cjs && node scripts/patch-nsis-details.cjs && node scripts/build-windows.cjs",
     "dist:win": "npm run build:desktop",
     "release:manifest": "node scripts/write-release-manifest.cjs",

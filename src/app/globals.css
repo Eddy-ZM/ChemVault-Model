@@ -2,204 +2,267 @@
 @tailwind components;
 @tailwind utilities;
 
-:root {
-  --chemvault-ink: #0f172a;
-  --chemvault-paper: #f8fafc;
-}
-
-html,
+/* Shared variables and web components come from /cv/design.css. */
+:root { --studio-bar: var(--cv-header); }
+html { scroll-padding-top: calc(var(--studio-bar) + 8px); }
 body {
-  margin: 0;
-  padding: 0;
-  min-height: 100%;
-  font-family: 'Avenir Next', 'IBM Plex Sans', 'SF Pro Text', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  min-height: 100dvh;
+  background: var(--cv-bg);
+  color: var(--cv-text);
+  font: 400 var(--cv-body)/1.55 var(--cv-font);
 }
-
-body {
-  color: var(--chemvault-ink);
-  background: #e8f0ff;
+:where(button, input, select, textarea, a, summary):focus-visible {
+  outline: 2px solid var(--cv-focus);
+  outline-offset: 2px;
 }
-
-* {
-  box-sizing: border-box;
+button:disabled { cursor: not-allowed; }
+:where(button, a).rounded-full, :where(.studio-account,.studio-dialog) span.rounded-full {
+  border-radius: var(--cv-radius);
 }
-
-button {
-  cursor: pointer;
+:where(button, a).bg-slate-950 { background: var(--cv-primary); }
+:where(button, a).bg-slate-950:hover { background: var(--cv-hover); }
+:where(.studio-account,.studio-dialog) :is(button, a, select, input:not([type=checkbox],[type=radio])) {
+  min-height: 36px;
 }
-
-.surface-card {
-  @apply rounded-2xl border border-slate-200 bg-white/95 shadow-card backdrop-blur-sm p-4;
+:where(.studio-account,.studio-dialog) :is(a,button,select,input,textarea):focus-visible {
+  outline: 2px solid var(--cv-focus);
+  outline-offset: 2px;
 }
-
-.stat-card {
-  @apply rounded-xl border border-slate-200 bg-white px-4 py-3;
+:where(.studio-home, .studio-guest, .studio-login) a:not(.cv-btn) {
+  color: var(--cv-primary);
+  font-weight: 600;
+  text-underline-offset: 3px;
 }
-
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
+:where(.studio-home, .studio-guest, .studio-login) a:not(.cv-btn):hover {
+  color: var(--cv-hover);
+  text-decoration: underline;
+}
+.studio-skip {
+  position: fixed;
+  z-index: var(--cv-layer-modal);
+  top: 8px;
+  left: 8px;
+  padding: 8px 16px;
+  background: var(--cv-surface);
+  color: var(--cv-primary);
+  transform: translateY(-150%);
+}
+.studio-skip:focus { transform: none; }
+.studio-header.cv-bar {
+  position: sticky;
+  top: 0;
+  z-index: var(--cv-layer-header);
+  min-height: var(--studio-bar);
+}
+.studio-header cv-products:where(:not(:defined),[data-cv-pending]) { min-width: 296px; }
+.studio-fallback { align-content: center; white-space: nowrap; font-weight: 600; }
+.studio-header nav, .studio-account-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+}
+.studio-header nav { align-self: stretch; }
+.studio-header nav a, .studio-account-tabs a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 12px;
+  font-size: var(--cv-ui);
+  font-weight: 600;
   white-space: nowrap;
-  border: 0;
+  color: var(--cv-muted);
+}
+.studio-header nav a:hover, .studio-account-tabs a:hover { background: var(--cv-subtle); }
+.studio-header nav a[aria-current], .studio-account-tabs a[aria-current] {
+  color: var(--cv-primary);
+  box-shadow: inset 0 -3px var(--cv-primary);
+}
+.studio-session, .studio-desktop-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+.studio-session { margin-left: auto; }
+.studio-session-loading { width: 72px; }
+.studio-session-label { color: var(--cv-muted); font-weight: 600; }
+.studio-session :is(.studio-register, .studio-help) {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 8px;
+  color: var(--cv-primary);
+  font-weight: 600;
+}
+.studio-register:hover, .studio-help:hover { text-decoration: underline; }
+.studio-desktop-brand { font-weight: 600; font-size: 18px; letter-spacing: -.035em; }
+.studio-desktop-brand span {
+  border-left: var(--cv-rule);
+  padding-left: 12px;
+  font-size: var(--cv-ui);
+  letter-spacing: normal;
+}
+@media (max-width: 1050px) {
+  .studio-session .studio-register { display: none; }
+  .studio-header nav a { padding-inline: 8px; }
+}
+@media (max-width: 940px) {
+  :root { --studio-bar: calc(var(--cv-header) + 44px); }
+  .studio-header.cv-bar {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    grid-template-rows: var(--cv-header) 44px;
+    row-gap: 0;
+  }
+  .studio-header nav { grid-column: 1/-1; grid-row: 2; border-top: var(--cv-rule); }
+  .studio-header nav a { flex: 1; }
+}
+@media (max-width: 800px) {
+  .studio-header cv-products:where(:not(:defined),[data-cv-pending]) { min-width: 177px; }
+  .studio-session { gap: 4px; }
+  .studio-header .studio-fallback { max-width: 165px; font-size: var(--cv-label); white-space: normal; }
+}
+@media (max-width: 380px) {
+  .studio-header.cv-bar { column-gap: 0; padding-inline: 10px; }
+  .studio-session .cv-btn { padding-inline: 7px; }
+  .studio-header nav a, .studio-account-tabs a { padding-inline: 3px; font-size: var(--cv-label); }
 }
 
-.toast {
-  @apply rounded-lg border px-3 py-2 text-sm shadow-lg bg-white;
+/* The overview is a quick route into real input modes. */
+.studio-home, .studio-account {
+  width: min(var(--cv-width), 100% - 96px);
+  margin-inline: auto;
 }
-
-.cv-login-launch {
-  position: relative;
-  min-width: 76px;
-  overflow: hidden;
-  text-align: center;
-  isolation: isolate;
+.studio-home h1, .studio-home h2, .studio-guest h2, .studio-login h1, .studio-account h1 {
+  line-height: 1.15;
+  letter-spacing: -.035em;
+  font-weight: 600;
+  text-wrap: balance;
 }
-
-.cv-login-launch::after {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  height: 2px;
-  content: '';
-  background: #0284c7;
-  transform: scaleX(0);
-  transform-origin: left;
+.studio-intro, .studio-start, .studio-desktop {
+  display: grid;
+  gap: clamp(24px, 5vw, 72px);
+  border-bottom: var(--cv-rule);
+  padding-block: clamp(32px, 4vw, 56px);
 }
-
-.cv-login-launch.is-opening {
-  border-color: #7dd3fc;
-  background: #f0f9ff;
-  color: #0369a1;
-  box-shadow: 0 0 0 4px rgba(14, 165, 233, 0.12);
+.studio-intro {
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  align-items: center;
 }
-
-.cv-login-launch.is-opening::after {
-  animation: cvLoginLaunch 160ms ease-out both;
+.studio-home h1 { font-size: var(--cv-title); }
+.studio-intro p {
+  max-width: 49ch;
+  margin-top: var(--cv-s5);
+  font-size: clamp(1rem, 1.5vw, 1.1875rem);
+  color: var(--cv-muted);
 }
-
-.cv-auth-page {
-  background: #eef4ff;
+.studio-actions, .studio-footer, .studio-login-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
 }
-
-.cv-auth-card {
-  animation: cvAuthCardIn 360ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
-  transform-origin: center top;
+.studio-actions { margin-top: var(--cv-s6); }
+.studio-actions .cv-btn { padding-inline: 16px; min-height: 44px; }
+.studio-intro .studio-note { max-width: 56ch; font-size: var(--cv-ui); }
+.studio-preview {
+  display: grid;
+  justify-items: center;
+  border: var(--cv-rule);
+  border-radius: var(--cv-panel);
+  background: var(--cv-surface);
 }
-
-.cv-auth-intro,
-.cv-auth-divider,
-.cv-auth-form,
-.cv-auth-register,
-.cv-auth-footer {
-  animation: cvAuthReveal 320ms ease-out both;
+.studio-preview img { width: auto; height: clamp(226px, 22.5vw, 326px); max-width: 100%; object-fit: contain; }
+.studio-preview figcaption {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  width: 100%;
+  gap: 8px;
+  padding: 12px 16px;
+  border-top: var(--cv-rule);
+  font-size: var(--cv-ui);
 }
-
-.cv-auth-intro {
-  animation-delay: 70ms;
+.studio-start, .studio-desktop { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
+.studio-home h2 { font-size: var(--cv-h2); }
+.studio-start p, .studio-desktop p, .studio-guest p, .studio-login > p { color: var(--cv-muted); }
+.studio-start p { margin-top: 12px; max-width: 32ch; }
+.studio-start nav a {
+  display: grid;
+  grid-template-columns: minmax(160px, .7fr) 2fr 20px;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 8px;
+  border-bottom: var(--cv-rule);
+  font-size: var(--cv-ui);
 }
+.studio-start nav a:last-child { border-bottom: none; }
+.studio-start nav strong { font-size: 16px; font-weight: 600; }
+.studio-start nav span:first-of-type { color: var(--cv-muted); font-weight: 400; }
+.studio-start nav a:hover { background: var(--cv-selected); text-decoration: none; }
+.studio-start nav a:hover strong { text-decoration: underline; }
+.studio-desktop .studio-actions { gap: 24px; font-size: var(--cv-ui); }
+.studio-footer { padding-block: 24px; gap: 8px 24px; font-size: var(--cv-ui); }
 
-.cv-auth-provider {
-  position: relative;
-  overflow: hidden;
-  animation: cvAuthProviderIn 300ms ease-out both;
-  will-change: transform, opacity;
+/* Account and authentication surfaces. */
+.studio-account { padding-block: 40px; }
+.studio-account-tabs { margin-bottom: 24px; border-bottom: var(--cv-rule); }
+.studio-guest { display: grid; grid-template-columns: 1fr 1fr; border: var(--cv-rule); background: var(--cv-surface); }
+.studio-guest > div { padding: clamp(20px, 3vw, 40px); }
+.studio-guest > div + div { border-inline-start: var(--cv-rule); }
+.studio-guest h2 { font-size: 22px; }
+.studio-guest p { margin-block: 12px 20px; font-size: var(--cv-ui); max-width: 52ch; }
+.studio-guest a, .studio-login a { font-size: var(--cv-ui); }
+.cv-auth-page { padding: clamp(20px, 5vh, 64px) 16px; }
+.studio-login {
+  width: min(488px, 100%);
+  margin: 0 auto;
+  border: var(--cv-rule);
+  border-radius: var(--cv-panel);
+  padding: clamp(20px, 4vw, 36px);
+  background: var(--cv-surface);
 }
-
-.cv-auth-provider:nth-child(1) {
-  animation-delay: 120ms;
+.studio-login h1 { font-size: clamp(24px, 3vw, 30px); }
+.studio-login p { margin-top: 12px; font-size: var(--cv-ui); }
+.studio-login form { display: grid; margin-top: 24px; }
+.studio-login label, .studio-form label { font-size: var(--cv-ui); font-weight: 600; }
+.studio-login .cv-field { margin: 6px 0 16px; }
+.studio-login form p { margin: 0 0 16px; }
+.studio-login :is(.cv-field,.cv-btn) { min-height: 44px; }
+.studio-divider { display: flex; align-items: center; gap: 12px; margin-block: 16px; color: var(--cv-muted); font-size: var(--cv-label); }
+.studio-divider::before, .studio-divider::after { content: ''; flex: 1; border-top: var(--cv-rule); }
+.studio-providers { display: grid; grid-template-columns: repeat(3,1fr); gap: 8px; }
+.studio-providers .cv-btn { padding-inline: 4px; }
+.studio-providers a[aria-disabled=true] { background: var(--cv-bg); color: var(--cv-muted); cursor: not-allowed; border-color: var(--cv-line); }
+.studio-login-links { justify-content: space-between; margin-top: 16px; gap: 0 16px; }
+.studio-login-links a, .studio-footer a, .studio-desktop a { display: flex; align-items: center; min-height: 44px; }
+@media (max-width: 940px) {
+  .studio-home, .studio-account { width: calc(100% - 48px); }
+  .studio-intro, .studio-start, .studio-desktop { gap: 24px; }
 }
-
-.cv-auth-provider:nth-child(2) {
-  animation-delay: 170ms;
+@media (max-width: 740px) {
+  .studio-home, .studio-account { width: calc(100% - 32px); }
+  .studio-intro, .studio-start, .studio-desktop, .studio-guest { grid-template-columns: minmax(0, 1fr); }
+  .studio-home h1 { font-size: clamp(32px, 8vw, 40px); }
+  .studio-start nav a { grid-template-columns: 1fr auto; gap: 4px; padding: 12px 4px; }
+  .studio-start nav span:first-of-type { grid-column: 1; }
+  .studio-start nav span:last-child { grid-column: 2; grid-row: 1/3; }
+  .studio-desktop .studio-actions { gap: 8px 16px; }
+  .studio-footer { padding-block: 16px; }
+  .studio-guest > div + div { border-inline-start: 0; border-top: var(--cv-rule); }
+  .studio-account { padding-block: 24px; }
+  .studio-account-tabs a { flex: 1; }
+  .studio-login .cv-field { font-size: 16px; }
 }
-
-.cv-auth-provider:nth-child(3) {
-  animation-delay: 220ms;
+@media (max-width: 425px) {
+  .studio-providers { grid-template-columns: 1fr; }
+  .studio-actions { gap: 8px; }
+  .studio-actions .cv-btn { padding-inline: 10px; }
 }
+@media (max-height: 500px) { .studio-header.cv-bar { position: static; } }
 
-.cv-auth-provider:hover {
-  transform: translateY(-1px);
-}
-
-.cv-auth-provider:active {
-  transform: translateY(0) scale(0.99);
-}
-
-.cv-auth-provider-icon {
-  transition: transform 180ms ease;
-}
-
-.cv-auth-provider:hover .cv-auth-provider-icon {
-  transform: scale(1.06);
-}
-
-.cv-auth-provider.is-opening .cv-auth-provider-icon {
-  animation: cvAuthProviderOpening 520ms ease-in-out infinite;
-}
-
-.cv-auth-divider {
-  animation-delay: 250ms;
-}
-
-.cv-auth-form {
-  animation-delay: 290ms;
-  transition: border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease;
-}
-
-.cv-auth-form:focus-within {
-  border-color: #7dd3fc;
-  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.08), 0 0 0 4px rgba(14, 165, 233, 0.1);
-  transform: translateY(-1px);
-}
-
-.cv-auth-input {
-  transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
-}
-
-.cv-auth-input:focus {
-  background: #ffffff;
-}
-
-.cv-auth-error {
-  animation: cvAuthErrorIn 240ms ease-out both;
-}
-
-.cv-auth-submit {
-  transition: background-color 160ms ease, box-shadow 160ms ease, transform 120ms ease, opacity 160ms ease;
-}
-
-.cv-auth-submit:hover:not(:disabled) {
-  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.18);
-  transform: translateY(-1px);
-}
-
-.cv-auth-submit:active:not(:disabled) {
-  box-shadow: none;
-  transform: translateY(0) scale(0.99);
-}
-
-.cv-auth-busy {
-  animation: cvAuthBusyIn 160ms ease-out both;
-}
-
-.cv-auth-register {
-  animation-delay: 330ms;
-}
-
-.cv-auth-footer {
-  animation-delay: 370ms;
-}
-
-.cv-auth-skeleton {
-  min-height: 280px;
-}
-
+/* The engine, progress and update UI is shared with the desktop build. */
 .skeleton {
   position: relative;
   overflow: hidden;
@@ -221,17 +284,16 @@ button {
   align-items: center;
   justify-content: center;
   padding: 24px;
-  background: rgba(15, 23, 42, 0.56);
-  backdrop-filter: blur(10px);
+  background: var(--cv-backdrop);
   animation: cvBackdropIn 180ms ease-out;
 }
 
 .cv-modal-panel {
   overflow: hidden;
-  border-radius: 18px;
-  border: 1px solid rgba(226, 232, 240, 0.95);
+  border-radius: var(--cv-popup);
+  border: var(--cv-rule);
   background: #ffffff;
-  box-shadow: 0 24px 70px rgba(15, 23, 42, 0.28);
+  box-shadow: var(--cv-shadow);
   animation: cvPanelIn 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
@@ -279,15 +341,15 @@ button {
   position: absolute;
   inset: var(--cv-spinner-core-inset);
   content: '';
-  border-radius: 999px;
-  background: #0f172a;
+  border-radius: 50%;
+  background: var(--cv-text);
 }
 
 .cv-engine-spinner span {
   position: absolute;
   inset: var(--cv-spinner-ring-inset);
-  border: var(--cv-spinner-ring-width) solid #0369a1;
-  border-radius: 999px;
+  border: var(--cv-spinner-ring-width) solid var(--cv-primary);
+  border-radius: 50%;
   opacity: 0.72;
   animation: cvEngineOrbit 1.7s linear infinite;
 }
@@ -327,8 +389,8 @@ button {
 .cv-scan-line {
   height: 3px;
   overflow: hidden;
-  border-radius: 999px;
-  background: #e2e8f0;
+  border-radius: var(--cv-radius);
+  background: var(--cv-line);
 }
 
 .cv-scan-line::before {
@@ -337,7 +399,7 @@ button {
   height: 100%;
   content: '';
   border-radius: inherit;
-  background: #0369a1;
+  background: var(--cv-primary);
   animation: cvScanLine 1.2s ease-in-out infinite;
 }
 
@@ -345,7 +407,7 @@ button {
   position: relative;
   width: 56px;
   height: 56px;
-  border-radius: 14px;
+  border-radius: var(--cv-panel);
   border: 1px solid #f59e0b;
   background: #ffffff;
   animation: cvLaterPulse 1.8s ease-in-out infinite;
@@ -363,7 +425,7 @@ button {
   top: 13px;
   width: 4px;
   height: 28px;
-  border-radius: 999px;
+  border-radius: var(--cv-radius);
 }
 
 .cv-later-arrow::after {
@@ -378,81 +440,6 @@ button {
 }
 
 @keyframes cvBackdropIn {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-@keyframes cvLoginLaunch {
-  from {
-    transform: scaleX(0);
-  }
-  to {
-    transform: scaleX(1);
-  }
-}
-
-@keyframes cvAuthCardIn {
-  from {
-    opacity: 0;
-    transform: translateY(16px) scale(0.985);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-@keyframes cvAuthReveal {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-@keyframes cvAuthProviderIn {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-@keyframes cvAuthProviderOpening {
-  0%,
-  100% {
-    transform: scale(1);
-  }
-  50% {
-    transform: scale(0.9);
-  }
-}
-
-@keyframes cvAuthErrorIn {
-  0% {
-    opacity: 0;
-    transform: translateX(-5px);
-  }
-  55% {
-    transform: translateX(3px);
-  }
-  100% {
-    opacity: 1;
-    transform: translateX(0);
-  }
-}
-
-@keyframes cvAuthBusyIn {
   from {
     opacity: 0;
   }
@@ -520,22 +507,5 @@ button {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
-  }
-
-  .cv-login-launch,
-  .cv-auth-card,
-  .cv-auth-intro,
-  .cv-auth-provider,
-  .cv-auth-provider-icon,
-  .cv-auth-divider,
-  .cv-auth-form,
-  .cv-auth-error,
-  .cv-auth-submit,
-  .cv-auth-busy,
-  .cv-auth-register,
-  .cv-auth-footer {
-    animation: none !important;
-    transition: none !important;
-    transform: none !important;
   }
 }

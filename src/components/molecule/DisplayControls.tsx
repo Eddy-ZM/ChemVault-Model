@@ -19,6 +19,7 @@ const BACKGROUNDS = [
 ];
 
 type Props = {
+  disabled?: boolean;
   representation: Representation;
   background: string;
   showHydrogens: boolean;
@@ -32,6 +33,7 @@ type Props = {
 };
 
 export function DisplayControls({
+  disabled,
   representation,
   background,
   showHydrogens,
@@ -49,14 +51,14 @@ export function DisplayControls({
   const selectedRepresentation = allowCartoonRepresentation || representation !== 'cartoon' ? representation : 'ball-and-stick';
 
   return (
-    <section aria-label="Display Controls" className="w-full rounded-lg border border-slate-200 bg-white/95 p-2 lg:max-w-[620px]">
-      <div className="flex flex-wrap items-end justify-start gap-2 lg:justify-end">
-        <label className="min-w-[150px] flex-1 space-y-1 text-xs font-medium text-slate-700 lg:flex-none">
+    <section aria-label="Display Controls" className="studio-controls">
+      <fieldset disabled={disabled} aria-label="Viewer settings">
+        <label>
           <span>Mode</span>
           <select
             value={selectedRepresentation}
             onChange={(event) => onRepresentationChange(event.target.value as Representation)}
-            className="min-h-11 w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs outline-none focus:border-sky-500 focus:ring-4 focus:ring-sky-100"
+            className="cv-field"
           >
             {representationOptions.map((entry) => (
               <option key={entry.value} value={entry.value}>{entry.label}</option>
@@ -64,12 +66,12 @@ export function DisplayControls({
           </select>
         </label>
 
-        <label className="min-w-[120px] flex-1 space-y-1 text-xs font-medium text-slate-700 lg:flex-none">
+        <label>
           <span>Background</span>
           <select
             value={background}
             onChange={(event) => onBackgroundChange(event.target.value)}
-            className="min-h-11 w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs outline-none focus:border-sky-500 focus:ring-4 focus:ring-sky-100"
+            className="cv-field"
           >
             {BACKGROUNDS.map((entry) => (
               <option key={entry.value} value={entry.value}>{entry.label}</option>
@@ -80,21 +82,23 @@ export function DisplayControls({
         <button
           type="button"
           onClick={onToggleHydrogens}
-          className={`min-h-11 rounded-md border px-2.5 py-1.5 text-xs font-medium ${showHydrogens ? 'border-sky-500 bg-sky-50 text-sky-800' : 'border-slate-300 text-slate-700 hover:bg-slate-50'}`}
+          aria-pressed={showHydrogens}
+          className="cv-btn"
         >
           {showHydrogens ? 'H shown' : 'H hidden'}
         </button>
         <button
           type="button"
           onClick={onToggleAtomLabels}
-          className={`min-h-11 rounded-md border px-2.5 py-1.5 text-xs font-medium ${showAtomLabels ? 'border-sky-500 bg-sky-50 text-sky-800' : 'border-slate-300 text-slate-700 hover:bg-slate-50'}`}
+          aria-pressed={showAtomLabels}
+          className="cv-btn"
         >
           {showAtomLabels ? 'Labels on' : 'Labels off'}
         </button>
-        <button type="button" onClick={onResetView} className="min-h-11 rounded-md border border-slate-300 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">
+        <button type="button" onClick={onResetView} className="cv-btn">
           Reset
         </button>
-      </div>
+      </fieldset>
     </section>
   );
 }

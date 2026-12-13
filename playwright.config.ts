@@ -15,7 +15,11 @@ export default defineConfig({
     trace: 'retain-on-failure',
   },
   webServer: {
-    command: 'npm run dev -- --hostname 127.0.0.1',
+    command: 'npm run dev -- --hostname 127.0.0.1 --port 3000',
+    env: {
+      NEXT_PUBLIC_CHEMVAULT_MODEL_ORIGIN: 'http://127.0.0.1:3000',
+      NEXT_PUBLIC_CHEMVAULT_USER_ORIGIN: 'http://127.0.0.1:8793'
+    },
     url: 'http://127.0.0.1:3000',
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,

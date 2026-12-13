@@ -650,28 +650,29 @@ export function DrawMode({ value, onValueChange, onGenerate3D, onClear, loading,
   };
 
   return (
-    <section className="flex h-full min-h-0 flex-col rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
+    <section className="studio-draw">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
         <div>
           <h2 className="text-lg font-bold text-slate-950">Draw Molecule</h2>
           <p className="text-xs text-slate-500">Click to place atoms, drag from atoms to extend bonds, click bonds to cycle order.</p>
         </div>
         <div className="flex flex-wrap gap-2 text-xs">
-          <span className="rounded-full bg-slate-100 px-3 py-1 font-semibold text-slate-700">Tool: {activeTool}</span>
-          <span className="rounded-full bg-sky-50 px-3 py-1 font-mono font-semibold text-sky-800">Element: {activeElement}</span>
-          {elementLocked ? <span className="rounded-full bg-amber-50 px-3 py-1 font-semibold text-amber-800">Locked</span> : null}
+          <span className="rounded-md bg-slate-100 px-3 py-1 font-semibold text-slate-700">Tool: {activeTool}</span>
+          <span className="rounded-md bg-sky-50 px-3 py-1 font-mono font-semibold text-sky-800">Element: {activeElement}</span>
+          {elementLocked ? <span className="rounded-md bg-amber-50 px-3 py-1 font-semibold text-amber-800">Locked</span> : null}
         </div>
       </div>
 
-      <div className="mt-3 grid min-h-0 flex-1 gap-3 xl:grid-cols-[minmax(0,1fr)_220px]">
+      <div className="studio-draw-grid">
         <div className="flex min-h-0 flex-col gap-3">
-          <div className="relative min-h-[360px] flex-1 overflow-hidden rounded-2xl border border-slate-200 bg-[radial-gradient(circle_at_1px_1px,rgba(15,23,42,0.12)_1px,transparent_0)] bg-[length:26px_26px]">
-            <div className="absolute left-3 top-3 z-10 flex flex-col gap-1.5 rounded-xl border border-slate-200 bg-white/95 p-1.5 shadow-sm backdrop-blur">
+          <div className="studio-sketch relative flex-1 rounded-2xl border border-slate-200 bg-[radial-gradient(circle_at_1px_1px,rgba(15,23,42,0.12)_1px,transparent_0)] bg-[length:26px_26px]">
+            <div className="studio-draw-tools" role="group" aria-label="Drawing tools">
               {DRAW_TOOLS.map((tool) => (
                 <button
                   key={tool}
                   type="button"
                   title={tool}
+                  aria-pressed={activeTool === tool}
                   aria-label={tool}
                   onClick={() => setTool(tool)}
                   className={`grid h-9 w-9 place-items-center rounded-lg border text-xs font-semibold transition ${
@@ -683,11 +684,11 @@ export function DrawMode({ value, onValueChange, onGenerate3D, onClear, loading,
               ))}
             </div>
 
-            <div className="absolute right-3 top-3 z-10 flex flex-col gap-1.5 rounded-xl border border-slate-200 bg-white/95 p-1.5 shadow-sm backdrop-blur">
+            <div className="studio-draw-tools" role="group" aria-label="Canvas controls">
               <CanvasAction label="Undo" short="Undo" onClick={undoSketch} />
               <CanvasAction label="Redo" short="Redo" onClick={redoSketch} />
               <CanvasAction label="Clean 2D" short="Clean" onClick={clean2d} />
-              <CanvasAction label="Center structure" short="Ctr" onClick={() => centerStructure()} />
+              <CanvasAction label="Center structure" short="Center" onClick={() => centerStructure()} />
               <CanvasAction label="Zoom in" short="+" onClick={() => zoomBy(1.22)} />
               <CanvasAction label="Zoom out" short="-" onClick={() => zoomBy(0.82)} />
               <CanvasAction label="Fit to screen" short="Fit" onClick={fitToScreen} />
@@ -702,7 +703,7 @@ export function DrawMode({ value, onValueChange, onGenerate3D, onClear, loading,
               onMouseUp={endCanvasDrag}
               onMouseLeave={endCanvasDrag}
               onClick={handleCanvasClick}
-              className="h-full min-h-[360px] w-full touch-none"
+              className="h-full w-full touch-none"
               role="img"
               aria-label="2D molecule drawing canvas"
             >
@@ -737,7 +738,7 @@ export function DrawMode({ value, onValueChange, onGenerate3D, onClear, loading,
           <p className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs leading-5 text-slate-600">{sketchMessage}</p>
         </div>
 
-        <aside className="flex min-h-0 flex-col gap-3 overflow-y-auto rounded-2xl border border-slate-200 bg-slate-50 p-3">
+        <aside className="studio-draw-options">
           <PeriodicTablePicker activeElement={activeElement} onSelectElement={handleSelectElement} onLockElement={handleLockElement} />
 
           <TemplateGroup title="Rings">
@@ -796,6 +797,7 @@ export function DrawMode({ value, onValueChange, onGenerate3D, onClear, loading,
           </div>
 
           <div className="grid gap-2">
+            <p className="text-xs text-slate-600">Generating a model sends the notation for online 3D generation and property lookup.</p>
             <button
               type="button"
               onClick={handleGenerate}
@@ -815,7 +817,7 @@ export function DrawMode({ value, onValueChange, onGenerate3D, onClear, loading,
         </aside>
       </div>
 
-      {error ? <p className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p> : null}
+      {error ? <p role="alert" className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p> : null}
     </section>
   );
 }
@@ -844,10 +846,10 @@ function TemplateGroup({ title, children }: { title: string; children: ReactNode
 }
 
 function ToolIcon({ tool, activeElement }: { tool: DrawTool; activeElement: string }) {
-  if (tool === 'Select') return <span className="text-[11px]">Sel</span>;
+  if (tool === 'Select') return <span className="text-[11px]">Select</span>;
   if (tool === 'Move') return <span className="text-[11px]">Move</span>;
-  if (tool === 'Erase') return <span className="text-[11px]">Del</span>;
-  if (tool === 'Wedge Bond') return <span className="text-[11px]">Wed</span>;
+  if (tool === 'Erase') return <span className="text-[11px]">Erase</span>;
+  if (tool === 'Wedge Bond') return <span className="text-[11px]">Wedge</span>;
   if (tool === 'Dash Bond') return <span className="text-[11px]">Dash</span>;
   if (tool === 'Atom') return <span className="font-mono text-sm font-bold">{activeElement}</span>;
 
@@ -856,7 +858,7 @@ function ToolIcon({ tool, activeElement }: { tool: DrawTool; activeElement: stri
   return (
     <span className="flex h-5 w-7 flex-col items-center justify-center gap-0.5" aria-hidden="true">
       {Array.from({ length: lineCount }).map((_, index) => (
-        <span key={index} className={`block h-0.5 w-6 rounded-full bg-current ${dashed ? 'opacity-70' : ''}`} />
+        <span key={index} className={`block w-6 border-t-2 border-current ${dashed ? 'border-dashed' : ''}`} />
       ))}
     </span>
   );

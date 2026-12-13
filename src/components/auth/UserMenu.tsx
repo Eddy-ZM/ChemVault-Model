@@ -5,10 +5,10 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { AuthUser, useAuth } from '@/components/auth/AuthProvider';
 
-const menuItems: Array<{ label: string; href: Route; note: string }> = [
-  { label: 'Profile', href: '/profile', note: 'Synced' },
-  { label: 'My Molecules', href: '/molecules', note: 'Library' },
-  { label: 'Settings', href: '/settings', note: 'Synced' }
+const menuItems: Array<{ label: string; href: Route }> = [
+  { label: 'Profile', href: '/profile' },
+  { label: 'My Molecules', href: '/molecules' },
+  { label: 'Settings', href: '/settings' }
 ];
 
 export function UserMenu({ user }: { user: AuthUser }) {
@@ -16,23 +16,36 @@ export function UserMenu({ user }: { user: AuthUser }) {
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
+  const trigger = useRef<HTMLButtonElement>(null);
+
   useEffect(() => {
     if (!open) return;
     const onPointerDown = (event: PointerEvent) => {
       if (!menuRef.current?.contains(event.target as Node)) setOpen(false);
     };
     window.addEventListener('pointerdown', onPointerDown);
-    return () => window.removeEventListener('pointerdown', onPointerDown);
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      setOpen(false);
+      trigger.current?.focus();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
   }, [open]);
 
   return (
-    <div ref={menuRef} className="relative">
+    <div ref={menuRef} className="relative" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}>
       <button
+        ref={trigger}
         type="button"
         onClick={() => setOpen((value) => !value)}
-        className="flex items-center gap-2 rounded-full border border-slate-200 bg-white px-2 py-1.5 text-sm font-medium text-slate-700 shadow-sm transition hover:border-sky-300"
+        className="flex items-center gap-2 rounded-md border border-slate-200 bg-white px-2 py-1.5 text-sm font-medium text-slate-700 shadow-sm transition hover:border-sky-300"
         aria-expanded={open}
-        aria-haspopup="menu"
+        aria-label={`Account for ${user.name || user.email}`}
+        aria-controls={open ? "studio-user-menu" : undefined}
       >
         <span className="grid h-8 w-8 place-items-center rounded-full bg-slate-950 text-xs font-bold uppercase text-white">
           {initials(user)}
@@ -41,7 +54,7 @@ export function UserMenu({ user }: { user: AuthUser }) {
       </button>
 
       {open ? (
-        <div className="absolute right-0 z-50 mt-2 w-64 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl" role="menu">
+        <div className="absolute right-0 z-50 mt-2 w-64 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl" id="studio-user-menu">
           <div className="border-b border-slate-100 px-4 py-3">
             <p className="truncate text-sm font-semibold text-slate-950">{user.name}</p>
             <p className="truncate text-xs text-slate-500">{user.email}</p>
@@ -53,10 +66,9 @@ export function UserMenu({ user }: { user: AuthUser }) {
                 href={item.href}
                 onClick={() => setOpen(false)}
                 className="flex items-center justify-between rounded-xl px-3 py-2 text-sm text-slate-700 transition hover:bg-slate-50"
-                role="menuitem"
               >
                 <span>{item.label}</span>
-                <span className="text-[10px] uppercase tracking-[0.16em] text-slate-400">{item.note}</span>
+
               </Link>
             ))}
             <button
@@ -66,7 +78,6 @@ export function UserMenu({ user }: { user: AuthUser }) {
                 setOpen(false);
               }}
               className="mt-1 w-full rounded-xl px-3 py-2 text-left text-sm font-medium text-rose-700 transition hover:bg-rose-50"
-              role="menuitem"
             >
               Sign out
             </button>

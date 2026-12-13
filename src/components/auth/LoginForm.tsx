@@ -4,29 +4,13 @@ import type { Route } from 'next';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
-import { useAuth } from '@/components/auth/AuthProvider';
-import { LoadingState } from '@/components/ui/LoadingState';
+import { canReachConfiguredUserApi, useAuth } from '@/components/auth/AuthProvider';
 import { OAuthProvider, buildOAuthUrl, buildRegisterUrl } from '@/lib/auth/chemvaultUserLinks';
 
-const oauthProviders: Array<{ id: OAuthProvider; label: string; className: string; iconWrapClassName: string }> = [
-  {
-    id: 'apple',
-    label: 'Apple',
-    className: 'border-black bg-black text-white hover:bg-zinc-800 focus-visible:ring-zinc-300',
-    iconWrapClassName: 'bg-white text-black'
-  },
-  {
-    id: 'google',
-    label: 'Google',
-    className: 'border-slate-300 bg-white text-slate-800 hover:border-[#4285F4] hover:text-[#1a73e8] focus-visible:ring-[#4285F4]/30',
-    iconWrapClassName: 'bg-white text-slate-900'
-  },
-  {
-    id: 'github',
-    label: 'GitHub',
-    className: 'border-[#24292f] bg-[#24292f] text-white hover:bg-[#1f2328] focus-visible:ring-[#24292f]/30',
-    iconWrapClassName: 'bg-white text-[#24292f]'
-  }
+const oauthProviders: Array<{ id: OAuthProvider; label: string }> = [
+  { id: 'apple', label: 'Apple' },
+  { id: 'google', label: 'Google' },
+  { id: 'github', label: 'GitHub' }
 ];
 
 export function LoginForm() {
@@ -50,6 +34,7 @@ export function LoginForm() {
   );
   const registerUrl = useMemo(() => buildRegisterUrl({ userOrigin, callbackPath: callbackUrl }), [callbackUrl, userOrigin]);
   const busy = loading || submitting;
+  const unavailable = ready && !canReachConfiguredUserApi();
 
   useEffect(() => {
     if (ready && user) router.replace(callbackUrl);
@@ -80,96 +65,68 @@ export function LoginForm() {
   };
 
   return (
-    <div className="cv-auth-card mx-auto w-full max-w-lg rounded-3xl border border-slate-200 bg-white p-6 shadow-card">
-      <div className="cv-auth-intro">
-        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-sky-700">ChemVault account</p>
-        <h1 className="mt-3 text-3xl font-bold tracking-tight text-slate-950">Sign in to ChemVault</h1>
-        <p className="mt-3 text-sm leading-6 text-slate-600">
-          Use your ChemVault User account. Molecule Studio remains fully usable without signing in.
+    <div className="studio-login">
+      <h1>Sign in to ChemVault</h1>
+      <p>Access your profile, Molecule Studio permissions and account settings.</p>
+      {unavailable && (
+        <p className="cv-callout" role="status">
+          Sign-in is unavailable in this static preview. You can still open molecular files without an account.
         </p>
-      </div>
-
-      <div className="cv-auth-providers mt-6 grid gap-2">
-        {oauthLinks.map((provider) => (
-          <a
-            key={provider.id}
-            href={provider.href}
-            onClick={() => setOauthOpening(provider.id)}
-            aria-busy={oauthOpening === provider.id}
-            className={`cv-auth-provider flex items-center justify-center gap-3 rounded-xl border px-4 py-3 text-sm font-semibold shadow-sm transition focus-visible:outline-none focus-visible:ring-4 ${provider.className} ${oauthOpening === provider.id ? 'is-opening' : ''}`}
-          >
-            <span className={`cv-auth-provider-icon grid h-7 w-7 place-items-center rounded-lg ${provider.iconWrapClassName}`} aria-hidden="true">
-              <OAuthProviderIcon provider={provider.id} />
-            </span>
-            {oauthOpening === provider.id ? `Opening ${provider.label}` : `Continue with ${provider.label}`}
-          </a>
-        ))}
-      </div>
-
-      <div className="cv-auth-divider mt-5 flex items-center gap-3">
-        <span className="h-px flex-1 bg-slate-200" />
-        <span className="text-xs font-medium uppercase tracking-[0.18em] text-slate-400">or</span>
-        <span className="h-px flex-1 bg-slate-200" />
-      </div>
-
-      <form onSubmit={onSubmit} className="cv-auth-form relative mt-6 overflow-hidden rounded-2xl border border-slate-200 bg-slate-50 p-4" aria-busy={busy}>
-        {busy ? (
-          <div className="cv-auth-busy pointer-events-none absolute inset-0 z-10 grid place-items-center bg-white/60 backdrop-blur-[2px]">
-            <LoadingState compact tone="overlay" label="Connecting to ChemVault User" />
-          </div>
-        ) : null}
-        <label className="block text-sm font-medium text-slate-700" htmlFor="auth-email">
-          Email
-        </label>
+      )}
+      <form onSubmit={onSubmit} aria-busy={busy}>
+        <label htmlFor="auth-email">Email</label>
         <input
           id="auth-email"
           type="email"
           value={email}
-          onChange={(event) => {
-            setEmail(event.target.value);
-            if (error) setError(null);
-          }}
+          onChange={(event) => { setEmail(event.target.value); setError(null); }}
           autoComplete="email"
-          className="cv-auth-input mt-2 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm outline-none focus:border-sky-500 focus:ring-4 focus:ring-sky-100"
+          className="cv-field"
+          disabled={!ready || busy || unavailable}
+          aria-describedby={error ? 'login-error' : undefined}
+          required
         />
-        <label className="mt-4 block text-sm font-medium text-slate-700" htmlFor="auth-password">
-          Password
-        </label>
+        <label htmlFor="auth-password">Password</label>
         <input
           id="auth-password"
           type="password"
           value={password}
-          onChange={(event) => {
-            setPassword(event.target.value);
-            if (error) setError(null);
-          }}
+          onChange={(event) => { setPassword(event.target.value); setError(null); }}
           autoComplete="current-password"
-          className="cv-auth-input mt-2 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm outline-none focus:border-sky-500 focus:ring-4 focus:ring-sky-100"
+          className="cv-field"
+          disabled={!ready || busy || unavailable}
+          aria-describedby={error ? 'login-error' : undefined}
+          required
         />
-        {error ? <p className="cv-auth-error mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700" role="alert">{error}</p> : null}
-        <button
-          type="submit"
-          disabled={busy}
-          className="cv-auth-submit mt-4 flex w-full items-center justify-center gap-3 rounded-xl bg-slate-950 px-4 py-3 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-70"
-        >
-          {busy ? 'Signing in' : 'Sign in'}
+        {error && <p role="alert" id="login-error" className="cv-callout" data-state="error">{error}</p>}
+        <button type="submit" className="cv-btn cv-primary" disabled={!ready || busy || unavailable}>
+          {submitting ? 'Signing in…' : 'Sign in'}
         </button>
       </form>
-
-      <div className="cv-auth-register mt-6 grid gap-3">
-        <a
-          href={registerUrl}
-          className="rounded-xl border border-slate-300 px-4 py-3 text-center text-sm font-semibold text-slate-700 transition hover:border-sky-300"
-        >
-          Create ChemVault account
-        </a>
+      <div className="studio-divider">or</div>
+      <div className="studio-providers">
+        {oauthLinks.map((provider) => (
+          <a
+            key={provider.id}
+            href={ready && !unavailable ? provider.href : undefined}
+            aria-disabled={!ready || unavailable}
+            onClick={() => { if (ready && !unavailable) setOauthOpening(provider.id); }}
+            aria-busy={oauthOpening === provider.id}
+            aria-label={`Continue with ${provider.label}`}
+            className="cv-btn"
+          >
+            <OAuthProviderIcon provider={provider.id} />
+            {oauthOpening === provider.id ? 'Opening…' : provider.label}
+          </a>
+        ))}
       </div>
-
-      <div className="cv-auth-footer mt-5 flex flex-wrap items-center justify-between gap-3 text-sm">
-        <p className="text-slate-500">You can continue using Molecule Studio without signing in.</p>
-        <Link href="/molecule" className="font-semibold text-sky-700 hover:text-sky-800">
-          Back to Molecule Studio
-        </Link>
+      <div className="studio-login-links">
+        {unavailable ? (
+          <a href="https://user.chemvault.science/" data-cv-link="user">Open User Center</a>
+        ) : (
+          ready && <a href={registerUrl}>Create account</a>
+        )}
+        <Link href="/molecule">Back to Molecule Studio</Link>
       </div>
     </div>
   );

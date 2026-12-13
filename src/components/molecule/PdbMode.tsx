@@ -20,26 +20,28 @@ export function PdbMode({ onLoadPdb, loading, error, metadata }: Props) {
   };
 
   return (
-    <section className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+    <section className="studio-form">
       <div className="max-w-3xl">
-        <h2 className="text-2xl font-bold text-slate-950">PDB Structure</h2>
+        <h2 className="studio-input-title">Load a PDB structure</h2>
         <p className="mt-2 text-sm leading-6 text-slate-600">
-          Load protein or nucleic acid structures from RCSB PDB. PDB has its own workflow separate from small molecule search.
+          Look up protein or nucleic acid structures in RCSB PDB.
         </p>
       </div>
 
-      <form onSubmit={submit} className="mt-5 grid gap-3 md:grid-cols-[280px_auto]">
+      <form onSubmit={submit} className="studio-query">
+        <label htmlFor="pdb-id">PDB ID</label>
         <input
+          id="pdb-id"
           value={pdbId}
           onChange={(event) => setPdbId(event.target.value.toUpperCase())}
           maxLength={4}
-          className="rounded-2xl border border-slate-300 bg-white px-4 py-3 font-mono text-base uppercase outline-none focus:border-sky-500 focus:ring-4 focus:ring-sky-100"
+          className="cv-field"
           placeholder="1CRN"
         />
         <button
           type="submit"
           disabled={loading}
-          className="rounded-2xl bg-slate-950 px-6 py-3 text-sm font-semibold text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
+          className="cv-btn cv-primary"
         >
           {loading ? 'Loading' : 'Load PDB'}
         </button>
@@ -55,20 +57,20 @@ export function PdbMode({ onLoadPdb, loading, error, metadata }: Props) {
               onLoadPdb(example);
             }}
             disabled={loading}
-            className="rounded-full border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 hover:border-sky-300 hover:text-sky-800 disabled:opacity-50"
+            className="cv-btn"
           >
             {example}
           </button>
         ))}
       </div>
 
-      {error ? <p className="mt-4 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p> : null}
+      {error ? <p role="alert" className="cv-callout mt-3" data-state="error">{error}</p> : null}
 
       {metadata?.pdbId ? (
         <div className="mt-5 grid gap-3 rounded-3xl border border-slate-200 bg-slate-50 p-4 text-sm md:grid-cols-4">
           <p><span className="block text-xs text-slate-500">PDB ID</span><span className="font-semibold text-slate-950">{metadata.pdbId}</span></p>
           <p className="md:col-span-2"><span className="block text-xs text-slate-500">Title</span><span className="text-slate-800">{metadata.title || 'Not available'}</span></p>
-          <p><span className="block text-xs text-slate-500">Resolution</span><span className="text-slate-800">{metadata.resolution ? `${metadata.resolution} A` : 'Not available'}</span></p>
+          <p><span className="block text-xs text-slate-500">Resolution</span><span className="text-slate-800">{metadata.resolution ? `${metadata.resolution} Å` : 'Not available'}</span></p>
           <p className="md:col-span-4"><span className="block text-xs text-slate-500">Experimental method</span><span className="text-slate-800">{metadata.experimentalMethod || 'Not available'}</span></p>
         </div>
       ) : null}

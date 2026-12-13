@@ -1,14 +1,18 @@
+'use client';
+
 export function DataProcessingNotice() {
   return (
-    <details className="mt-2 rounded-md border border-slate-200 bg-white px-3 py-2 text-xs text-slate-600">
-      <summary className="flex min-h-11 cursor-pointer items-center font-semibold text-slate-800">Data handling: local and cloud operations</summary>
-      <div className="mt-2 grid gap-2 leading-5 md:grid-cols-2">
-        <p><span className="font-semibold text-emerald-800">Local:</span> desktop quantum jobs and locally opened structure files remain on this computer.</p>
-        <p><span className="font-semibold text-sky-800">Cloud:</span> PubChem/PDB lookup, property calculation, and 3D generation use ChemVault web services.</p>
+    <details
+      className="studio-data"
+      onKeyDown={(event) => { if (event.key === 'Escape') event.currentTarget.open = false; }}
+      onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false; }}
+    >
+      <summary>Local files and online services</summary>
+      <div>
+        <p><strong>On this device</strong> · The viewer opens MOL, SDF, XYZ, PDB and CIF coordinates locally. Desktop engines run on your computer.</p>
+        <p><strong>Online</strong> · Searches, property calculations and 3D generation use web services. This includes SMILES read from SMI, SMILES or TXT files.</p>
+        <p>Only send structures you are authorised to share.</p>
       </div>
-      <p className="mt-2 border-t border-slate-200 pt-2 text-slate-700">
-        Do not send confidential structures to cloud operations unless your organization permits it.
-      </p>
     </details>
   );
 }

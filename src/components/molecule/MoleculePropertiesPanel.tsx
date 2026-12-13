@@ -105,7 +105,7 @@ const cards: Array<{ key: keyof MoleculeProperties; label: string; unit?: string
   { key: 'molecularWeight', label: 'Molecular Weight', unit: 'g/mol' },
   { key: 'exactMass', label: 'Exact Mass', unit: 'Da' },
   { key: 'logP', label: 'LogP' },
-  { key: 'tpsa', label: 'TPSA', unit: 'A2' },
+  { key: 'tpsa', label: 'TPSA', unit: 'Å²' },
   { key: 'hbd', label: 'H Bond Donors' },
   { key: 'hba', label: 'H Bond Acceptors' },
   { key: 'rotatableBonds', label: 'Rotatable Bonds' },
@@ -285,48 +285,48 @@ export function MoleculePropertiesPanel({ metadata, properties, loading, onCopy 
     [metadata?.structureData, metadata?.structureFormat]
   );
   const [desktopQuantum, setDesktopQuantum] = useState(false);
+  const sources: Record<string, string> = {
+    search: 'PubChem',
+    upload: metadata?.smiles ? 'SMILES file, generated online' : 'Local file',
+    draw: 'Drawing',
+    smiles: 'SMILES',
+    pdb: 'RCSB PDB'
+  };
 
   useEffect(() => {
     setDesktopQuantum(Boolean(window.chemVaultDesktop?.isDesktop && window.chemVaultDesktop.runQuantumCalculation));
   }, []);
 
   return (
-    <section className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="text-2xl font-bold text-slate-950">Structure Details</h2>
-          <p className="mt-1 text-sm text-slate-600">Identifiers, properties, and copied notations for the current structure.</p>
-        </div>
-        <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold capitalize text-slate-600">
-              {metadata?.smiles || metadata?.structureData || metadata?.pdbId || metadata?.fileName ? metadata?.source : 'empty'}
-        </span>
-      </div>
-
-      <div className="mt-5 grid gap-3 lg:grid-cols-2">
+    <section className="studio-properties" aria-label="Current structure">
+      {metadata?.structureData ? (
+        <p className="text-sm text-slate-600">
+          Source · {sources[metadata.source || ''] || 'Unknown'}
+          {metadata.structureFormat && <span> · {metadata.structureFormat.toUpperCase()}</span>}
+        </p>
+      ) : (
+        <p className="cv-callout">Open a structure to review its identifiers and properties here.</p>
+      )}
+      {metadata?.structureData && <dl className="studio-facts">
         <Detail label="Name" value={metadata?.name || 'N/A'} />
         <Detail label="CID" value={metadata?.cid || 'N/A'} />
         <Detail label="PDB ID" value={metadata?.pdbId || 'N/A'} />
         <Detail label="File" value={metadata?.fileName || 'N/A'} />
         <Detail label="Formula" value={formula} />
-        <Detail label="Molecular Weight" value={String(molecularWeight)} />
-      </div>
-
-      <div className="mt-4 space-y-3 rounded-3xl border border-slate-200 bg-slate-50 p-4">
+        <Detail label="Molecular weight" value={molecularWeight === 'N/A' ? 'N/A' : `${molecularWeight} g/mol`} />
+      </dl>}
+      {[smiles, inchi, inchiKey].some((value) => value !== 'N/A') && <div className="studio-identifiers">
         <Identifier label="SMILES" value={smiles} onCopy={onCopy} />
         <Identifier label="InChI" value={inchi} onCopy={onCopy} />
         <Identifier label="InChIKey" value={inchiKey} onCopy={onCopy} />
-      </div>
-
-      <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-        {cards.map((card) => (
-          <article key={card.key} className="rounded-2xl border border-slate-200 bg-white px-4 py-3">
-            <p className="text-xs font-medium text-slate-500">{card.label}</p>
-            <p className="mt-2 flex min-h-7 items-center text-lg font-semibold text-slate-950">
-              {loading ? 'Loading' : formatValue(properties[card.key], card.unit)}
-            </p>
-          </article>
-        ))}
-      </div>
+      </div>}
+      {metadata?.structureData && (loading || cards.some((card) => properties[card.key] != null)) && (
+        <dl className="studio-facts">
+          {cards.filter(({ key }) => key !== 'molecularWeight').map((card) => (
+            <Detail key={card.key} label={card.label} value={loading ? 'Loading' : formatValue(properties[card.key], card.unit)} />
+          ))}
+        </dl>
+      )}
 
       {desktopQuantum ? <ProfessionalQuantumPanel metadata={metadata} xyz={quantumInput} /> : <ElectrostaticPanel analysis={electrostatics} />}
     </section>
@@ -335,23 +335,23 @@ export function MoleculePropertiesPanel({ metadata, properties, loading, onCopy 
 
 function Detail({ label, value }: { label: string; value: string }) {
   return (
-    <p className="min-w-0 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm">
-      <span className="block text-xs font-medium text-slate-500">{label}</span>
-      <span className="mt-1 block break-words text-slate-900">{value}</span>
-    </p>
+    <div>
+      <dt>{label}</dt>
+      <dd>{value}</dd>
+    </div>
   );
 }
 
 function Identifier({ label, value, onCopy }: { label: string; value: string; onCopy?: (value: string) => void }) {
-  const available = value !== 'N/A';
+  if (value === 'N/A') return null;
   return (
     <div className="min-w-0">
       <div className="flex items-center justify-between gap-3">
         <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">{label}</p>
         <button
           type="button"
-          onClick={() => available && onCopy?.(value)}
-          disabled={!available}
+          aria-label={`Copy ${label}`}
+          onClick={() => onCopy?.(value)}
           className="rounded-full border border-slate-300 bg-white px-3 py-1 text-xs font-medium text-slate-700 hover:border-sky-300 hover:text-sky-800 disabled:cursor-not-allowed disabled:opacity-40"
         >
           Copy
@@ -3217,7 +3217,7 @@ function ElectrostaticPanel({ analysis }: { analysis: ElectrostaticAnalysis | nu
         <Metric label="Bonds used" value={String(analysis.bonds.length)} />
         <Metric label="Method" value={analysis.method} />
         <Metric label="Dipole magnitude" value={`${formatNumber(analysis.dipole.magnitudeDebye)} D`} />
-        <Metric label="Charge separation" value={analysis.chargeSeparation.distance === null ? 'N/A' : `${formatNumber(analysis.chargeSeparation.distance)} A`} />
+        <Metric label="Charge separation" value={analysis.chargeSeparation.distance === null ? 'N/A' : `${formatNumber(analysis.chargeSeparation.distance)} Å`} />
       </div>
 
       <div className="mt-4 grid gap-3 lg:grid-cols-2">
@@ -3231,27 +3231,26 @@ function ElectrostaticPanel({ analysis }: { analysis: ElectrostaticAnalysis | nu
           title="Molecular centroid"
           subtitle="Coordinate center used as the vector reference."
           vector={analysis.centroid}
-          unit="A"
+          unit="Å"
         />
       </div>
 
-      <div className="mt-4 overflow-hidden rounded-2xl border border-slate-200">
-        <div className="grid grid-cols-[72px_72px_minmax(100px,1fr)_minmax(120px,1.2fr)] bg-slate-50 px-3 py-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
-          <span>Atom</span>
-          <span>Elem</span>
-          <span>Charge</span>
-          <span>Coordinates</span>
-        </div>
-        {strongestAtoms.map((atom) => (
-          <div key={atom.index} className="grid grid-cols-[72px_72px_minmax(100px,1fr)_minmax(120px,1.2fr)] border-t border-slate-100 px-3 py-2 text-sm text-slate-700">
-            <span className="font-mono text-xs">{atom.index}</span>
-            <span className="font-semibold text-slate-950">{atom.element}</span>
-            <span className={`font-mono text-xs ${atom.charge >= 0 ? 'text-rose-700' : 'text-sky-700'}`}>{formatSigned(atom.charge)} e</span>
-            <span className="font-mono text-xs">
-              {formatNumber(atom.x)}, {formatNumber(atom.y)}, {formatNumber(atom.z)}
-            </span>
-          </div>
-        ))}
+      <div className="studio-atoms" role="region" aria-label="Largest estimated atomic charges" tabIndex={0}>
+        <table className="cv-table">
+          <thead>
+            <tr><th>Atom</th><th>Element</th><th>Charge</th><th>Coordinates (Å)</th></tr>
+          </thead>
+          <tbody>
+            {strongestAtoms.map((atom) => (
+              <tr key={atom.index}>
+                <th scope="row">{atom.index}</th>
+                <td>{atom.element}</td>
+                <td>{formatSigned(atom.charge)} e</td>
+                <td>{formatNumber(atom.x)}, {formatNumber(atom.y)}, {formatNumber(atom.z)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
 
       <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3">

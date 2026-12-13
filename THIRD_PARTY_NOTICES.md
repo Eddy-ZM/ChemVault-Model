@@ -99,7 +99,7 @@ is licensed under a BSD-3-Clause license.
      WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-## electron 43.0.0
+## electron 43.9.2
 
 - License: MIT
 - Project: https://github.com/electron/electron
@@ -128,7 +128,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-## next 16.2.10
+## next 16.5.1
 
 - License: MIT
 - Project: https://nextjs.org

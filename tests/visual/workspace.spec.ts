@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Request } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 
 test.beforeEach(async ({ page, baseURL }) => {
@@ -69,10 +69,10 @@ for (const mode of [
   { id: 'draw', editor: '#draw-smiles', action: 'Generate 3D Model' }
 ]) {
   test(`${mode.id} only submits chemistry requests after confirmation`, async ({ page }) => {
-    const requests: string[] = [];
+    const requests: Request[] = [];
     page.on('request', (request) => {
       const path = new URL(request.url()).pathname;
-      if (path.startsWith('/api/chem/')) requests.push(path);
+      if (path.startsWith('/api/chem/')) requests.push(request);
     });
     await page.goto('/molecule/?mode=' + mode.id, { waitUntil: 'networkidle' });
     await page.locator(mode.editor).fill('CCO');
@@ -82,7 +82,27 @@ for (const mode of [
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);
     expect(requests).toEqual([]);
-    await page.getByRole('button', { name: mode.action, exact: true }).click();
-    await expect.poll(() => [...requests].sort()).toEqual(['/api/chem/generate-3d', '/api/chem/properties']);
+    const expected = ['/api/chem/generate-3d', '/api/chem/properties'].map(path => new URL(path, page.url()).href);
+    // Next dev redirects POSTs to a trailing slash. Pages Functions accepts both paths.
+    // Wait for both terminal responses before counting submissions and validating each hop.
+    const completed = expected.map(url => page.waitForResponse(response => {
+      const request = response.request();
+      const original = request.redirectedFrom() ?? request;
+      return original.url() === url && (response.status() < 300 || response.status() >= 400);
+    }));
+    await Promise.all([...completed, page.getByRole('button', { name: mode.action, exact: true }).click()]);
+
+    const submissions = requests.filter(request => !request.redirectedFrom());
+    expect(submissions.map(request => request.url()).sort()).toEqual(expected);
+    for (const request of requests) {
+      expect(request.method()).toBe('POST');
+      expect(request.postDataJSON()).toEqual({ smiles: 'CCO' });
+      const previous = request.redirectedFrom();
+      if (!previous) continue;
+      expect(submissions.includes(previous)).toBe(true);
+      expect(previous.redirectedTo()).toBe(request);
+      expect((await previous.response())?.status()).toBe(308);
+      expect(request.url()).toBe(previous.url() + '/');
+    }
   });
 }

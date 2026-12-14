@@ -599,8 +599,13 @@ export function MoleculeStudio() {
         toast('No data available for this export format.', 'error');
         return;
       }
-      const ext = format === 'smi' ? 'smi' : format;
-      downloadText(fileNameForFormat(ext, exportBaseName), content, mimeForFormat(format));
+      try {
+        downloadText(fileNameForFormat(format, exportBaseName), content, mimeForFormat(format));
+        toast(`${format.toUpperCase()} download requested. Check your browser’s downloads.`, 'info');
+      } catch {
+        toast('Could not start the download. Check browser permissions and try again.', 'error');
+        return;
+      }
       void trackProductEvent('export_completed', { source: 'structure', format, status: 'completed' });
     },
     [exportBaseName, toast]
@@ -631,6 +636,7 @@ export function MoleculeStudio() {
         link.click();
         document.body.removeChild(link);
         window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        toast('PNG download requested. Check your browser’s downloads.', 'info');
         void trackProductEvent('export_completed', { source: 'viewer', format: 'png', status: 'completed' });
       }
     } catch {
@@ -705,7 +711,8 @@ export function MoleculeStudio() {
     () => ({
       smiles: Boolean(smiles.trim()),
       structure: structure.data ? structure.format : null,
-      image: viewerReady && Boolean(structure.data)
+      image: viewerReady && Boolean(structure.data),
+      transfer: structure.data ? transferOption(structure.data, structure.format) : null
     }),
     [smiles, structure.data, structure.format, viewerReady]
   );
@@ -914,6 +921,14 @@ export function MoleculeStudio() {
       />
     </div>
   );
+}
+
+// A hint for the next step. Workbench validates the entire file when it opens.
+function transferOption(data: string, format: StructureFormat) {
+  if (format !== 'mol' && format !== 'sdf') return 'other' as const;
+  if (data.length > 2 * 1024 * 1024 || new Blob([data]).size > 2 * 1024 * 1024) return 'large' as const;
+  if (!/V2000\s*$/.test(data.split(/\r?\n/, 4)[3] || '')) return 'other' as const;
+  return 'structure' as const;
 }
 
 function mimeForFormat(format: 'smi' | StructureFormat) {

@@ -106,3 +106,32 @@ for (const mode of [
     }
   });
 }
+
+test('a structure download offers a local Workbench import without transferring its contents', async ({ page }) => {
+  await page.goto('/molecule/?mode=upload');
+  const input = page.locator('input[type="file"][aria-label="Structure file"]');
+  const water = Buffer.from([
+    'Water', '  ChemVault        3D', '',
+    '  3  2  0  0  0  0  0  0  0  0999 V2000',
+    '    0.0000    0.0000    0.0000 O   0  0  0  0  0  0  0  0  0  0  0  0',
+    '    0.7570    0.0000    0.5860 H   0  0  0  0  0  0  0  0  0  0  0  0',
+    '   -0.7570    0.0000    0.5860 H   0  0  0  0  0  0  0  0  0  0  0  0',
+    '  1  2  1  0', '  1  3  1  0', 'M  END', '',
+  ].join('\n'));
+  await input.setInputFiles({ name: 'water.mol', mimeType: 'chemical/x-mdl-molfile', buffer: water });
+  await page.getByRole('button', { name: 'Load File' }).click();
+  await page.getByText('Structure loaded', { exact: true }).first().waitFor();
+  const panel = page.getByRole('region', { name: 'Export actions' });
+  const [file] = await Promise.all([
+    page.waitForEvent('download'),
+    panel.getByRole('button', { name: 'MOL', exact: true }).click()
+  ]);
+  expect(await readFile(await file.path())).toEqual(water);
+  await expect(page.getByText(/MOL download requested/)).toBeVisible();
+  const next = panel.getByRole('link', { name: /Open a file in Workbench/ });
+  await expect(next).toHaveAttribute('href', /\/workbench\?open=file$/);
+  await expect(next).toHaveAttribute('rel', /noreferrer/);
+  await input.setInputFiles({ name: 'backup.cvault', mimeType: 'application/octet-stream', buffer: Buffer.from('local fixture') });
+  await expect(page.getByRole('alert').filter({ hasText: /backup belongs in Workbench/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Load File' })).toBeDisabled();
+});

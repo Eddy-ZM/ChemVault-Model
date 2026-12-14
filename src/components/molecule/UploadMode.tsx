@@ -1,6 +1,7 @@
 'use client';
 
 import { ChangeEvent, DragEvent, useMemo, useRef, useState } from 'react';
+import { WorkbenchImport } from './DataProcessingNotice';
 import { FileFormat, inferFormatFromFilename } from '@/lib/chem/fileExport';
 
 export type UploadPayload = {
@@ -41,7 +42,9 @@ export function UploadMode({ onLoadFile, loading, error }: Props) {
     const extension = `.${file.name.split('.').pop()?.toLowerCase() || ''}`;
     if (!SUPPORTED_FORMATS.includes(extension)) {
       setSelectedFile(null);
-      setLocalError(`Unsupported file format: ${extension || 'unknown'}.`);
+      setLocalError(extension === '.cvault'
+        ? 'A .cvault backup belongs in Workbench. Choose MOL or SDF to open only the structure here.'
+        : 'Unsupported file format. Choose a listed format or export a compatible structure.');
       return;
     }
     setSelectedFile(file);
@@ -77,7 +80,8 @@ export function UploadMode({ onLoadFile, loading, error }: Props) {
     <section className="studio-form">
       <div className="max-w-3xl">
         <h2 className="studio-input-title">Open a structure file</h2>
-        <p className="mt-2 text-sm leading-6 text-slate-600">MOL, SDF, XYZ, PDB and CIF coordinates open locally. Loading SMI, SMILES or TXT sends the first SMILES string to online services for 3D generation and properties.</p>
+        <p className="mt-2 text-sm leading-6 text-slate-600">MOL, SDF, XYZ, PDB and CIF coordinates open locally. SMI, SMILES and TXT send the first SMILES string online for 3D generation and properties.</p>
+        <p className="mt-2 text-sm leading-6 text-slate-600">From Workbench, choose the MOL or SDF download. Restoring a .cvault backup? <WorkbenchImport />.</p>
       </div>
 
       <div className="studio-import">
@@ -123,7 +127,7 @@ export function UploadMode({ onLoadFile, loading, error }: Props) {
               )}
             </div>
           ) : (
-            <p className="mt-3 text-sm text-slate-500">No file selected.</p>
+            <p className="mt-3 text-sm text-slate-500">Choose a file, then select Load File.</p>
           )}
 
           <div className="mt-4 flex flex-wrap gap-2">

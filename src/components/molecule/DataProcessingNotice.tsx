@@ -1,5 +1,10 @@
 'use client';
 
+export function WorkbenchImport() {
+  return <a href="https://chemvault.science/workbench?open=file" data-cv-link="main" data-cv-path="/workbench?open=file"
+    className="font-semibold underline underline-offset-2" target="_blank" rel="noopener noreferrer">Open a file in Workbench (new tab)</a>;
+}
+
 export function DataProcessingNotice() {
   return (
     <details
@@ -18,7 +23,7 @@ export function DataProcessingNotice() {
       <div>
         <p><strong>Local</strong> · Draw in 2D or open MOL, SDF, XYZ, PDB or CIF coordinates up to 8 MiB. Download your work before leaving.</p>
         <p><strong>Online</strong> · Name and PDB ID searches, properties and 3D generation use online services. This includes SMILES from SMI, SMILES and TXT files. Only send structures you can share.</p>
-        <p><strong>Measuring a model?</strong> Save a compatible V2000 MOL or SDF file up to 2 MiB and import it in <a href="https://chemvault.science/workbench" data-cv-link="main" data-cv-path="/workbench" tabIndex={0} target="_blank" rel="noopener noreferrer">Molecular Workbench (new tab)</a>. Measurements need 3D coordinates.</p>
+        <p><strong>Measuring a model?</strong> Download a V2000 MOL or SDF file up to 2 MiB. Measurements need 3D coordinates. <WorkbenchImport />.</p>
       </div>
     </details>
   );

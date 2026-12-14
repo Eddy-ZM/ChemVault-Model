@@ -81,7 +81,6 @@ export function UploadMode({ onLoadFile, loading, error }: Props) {
       <div className="max-w-3xl">
         <h2 className="studio-input-title">Open a structure file</h2>
         <p className="mt-2 text-sm leading-6 text-slate-600">MOL, SDF, XYZ, PDB and CIF coordinates open locally. SMI, SMILES and TXT send the first SMILES string online for 3D generation and properties.</p>
-        <p className="mt-2 text-sm leading-6 text-slate-600">From Workbench, choose the MOL or SDF download. Restoring a .cvault backup? <WorkbenchImport />.</p>
       </div>
 
       <div className="studio-import">
@@ -127,7 +126,7 @@ export function UploadMode({ onLoadFile, loading, error }: Props) {
               )}
             </div>
           ) : (
-            <p className="mt-3 text-sm text-slate-500">Choose a file, then select Load File.</p>
+            <p className="mt-3 text-sm text-slate-500">Choose a MOL or SDF from Workbench, then select Load File. Restoring a .cvault backup? <WorkbenchImport />.</p>
           )}
 
           <div className="mt-4 flex flex-wrap gap-2">

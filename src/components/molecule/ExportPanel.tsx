@@ -75,7 +75,13 @@ export function ExportPanel({
         <span title={namePreview}>{namePreview}</span>
       </div>
       <div>
-        <p>Keep the original coordinate format. SMILES exports the editor text, which can differ from the viewer.</p>
+        <p>
+          {available.transfer === 'structure' && <>Download {available.structure?.toUpperCase()} for coordinates and bonds. <WorkbenchImport /> and select the saved file. Nothing transfers automatically. </>}
+          {available.transfer === 'large' && 'This file exceeds the 2 MiB Workbench limit. Choose a smaller V2000 MOL or SDF. '}
+          {available.transfer === 'other' && 'The file keeps its format. Workbench accepts V2000 MOL or SDF up to 2 MiB. '}
+          {!available.transfer && 'Download before leaving. '}
+          {available.smiles && 'SMILES exports the editor text, which may differ from the viewer.'}
+        </p>
         <div className="studio-export-actions">
           <ExportButton disabled={!available.smiles || loadingExport} onClick={onExportSmiles}>SMILES</ExportButton>
           <ExportButton disabled={!available.structure || loadingExport} onClick={onExportStructure}>
@@ -84,15 +90,6 @@ export function ExportPanel({
           <ExportButton disabled={!available.image || loadingExport} onClick={onExportPng}>PNG</ExportButton>
         </div>
       </div>
-      {available.transfer === 'structure' && (
-        <p className="studio-transfer">Download {available.structure?.toUpperCase()} to keep the coordinates and bonds. To add notes, choose the saved file in Workbench. Measurements need 3D coordinates. <WorkbenchImport />. This link sends no files.</p>
-      )}
-      {available.transfer === 'large' && (
-        <p className="studio-transfer">This file exceeds the 2 MiB Workbench limit. Use a smaller V2000 MOL or SDF to continue there.</p>
-      )}
-      {available.transfer === 'other' && (
-        <p className="studio-transfer">Workbench needs a V2000 MOL or SDF up to 2 MiB. This download keeps the current format.</p>
-      )}
     </section>
   );
 }

@@ -162,8 +162,7 @@
   font-family: var(--cv-mono);
   font-size: var(--cv-label);
 }
-.studio-export .studio-transfer { border-top: var(--cv-rule); padding-top: 10px; line-height: 1.6; }
-.studio-transfer a { color: var(--cv-primary); }
+.studio-export p a, .studio-selection p a { color: var(--cv-primary); }
 .studio-export-actions { flex: none; }
 .studio-export-actions .cv-btn { min-width: 54px; }
 .studio-toasts {

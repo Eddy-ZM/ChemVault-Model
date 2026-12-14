@@ -3,28 +3,36 @@ import Link from 'next/link';
 import { DesktopQuantumWelcome } from '@/components/home/DesktopQuantumWelcome';
 import { studioMetadata } from './studioMetadata';
 
-export const metadata = studioMetadata('/', '', 'Search PubChem, draw structures and inspect molecular files in 3D. Open the web workspace without an account or configure local quantum engines on Windows.');
+export const metadata = studioMetadata('/', '', 'Draw molecules or open MOL, SDF, XYZ, PDB and CIF files in your browser. Look up compounds, inspect structures in 3D and export coordinates or images.');
 
 const workflows = [
-  { mode: 'upload', action: 'Open a file', detail: 'Read MOL, SDF, XYZ, PDB or CIF coordinates on this device.' },
-  { mode: 'draw', action: 'Draw a molecule', detail: 'Build a 2D structure with atoms, bonds and ring templates.' },
-  { mode: 'smiles', action: 'Enter SMILES', detail: 'Send a line notation to the 3D generation service.' },
-  { mode: 'search', action: 'Search PubChem', detail: 'Find a compound by name or CID and check the match.' },
-  { mode: 'pdb', action: 'Look up a PDB ID', detail: 'Load a protein or nucleic acid structure from RCSB PDB.' }
+  { mode: 'upload', action: 'Open a file', detail: 'View MOL, SDF, XYZ, PDB or CIF locally, up to 8 MiB.' },
+  { mode: 'draw', action: 'Draw a molecule', detail: 'Sketch in 2D on this device. Generate 3D online.' },
+  { mode: 'smiles', action: 'Enter SMILES', detail: 'Send a SMILES string to the online 3D service.' },
+  { mode: 'search', action: 'Search PubChem', detail: 'Look up a name or compound ID online.' },
+  { mode: 'pdb', action: 'Look up a PDB ID', detail: 'Retrieve a structure online from RCSB PDB.' }
 ];
 
 export default function HomePage() {
   return (
     <main className="studio-home" id="main">
-      <section className="studio-intro" aria-label="Overview">
-        <div>
-          <h1>ChemVault Molecule Studio</h1>
-          <p>Draw a structure, find a compound or open a molecular file. Inspect it in 3D and export the coordinates or a PNG image.</p>
+      <section className="studio-intro" aria-labelledby="start-title">
+        <div className="studio-start">
+          <h1 id="start-title">Molecule Studio</h1>
+          <p>Draw or import a structure, inspect it in 3D and export your work. You can start without an account.</p>
+          <nav aria-label="Start a workflow">
+            {workflows.map(({ mode, action, detail }) => (
+              <Link key={mode} href={{ pathname: '/molecule', query: { mode } }}>
+                <strong>{action}</strong>
+                <span>{detail}</span>
+                <span aria-hidden="true">→</span>
+              </Link>
+            ))}
+          </nav>
           <div className="studio-actions">
-            <Link href="/molecule" className="cv-btn cv-primary">Explore molecules</Link>
-            <a href="https://docs.chemvault.science/manual/molecule-studio/" data-cv-link="docs" data-cv-path="/manual/molecule-studio/" className="cv-btn">Read the guide</a>
+            <Link href="/molecule" className="cv-btn cv-primary">Open workspace</Link>
+            <a href="#tools" className="cv-btn">Compare tools</a>
           </div>
-          <p className="studio-note">No account required. Coordinate files open locally. Searches and 3D generation use online services.</p>
         </div>
         <figure className="studio-preview">
           <Image src="/assets/studio-caffeine.png" alt="Ball-and-stick view of caffeine from a PubChem 3D structure" width={948} height={796} priority />
@@ -34,29 +42,28 @@ export default function HomePage() {
           </figcaption>
         </figure>
       </section>
-      <section className="studio-start" aria-labelledby="start-title">
+
+      <section className="studio-tools" id="tools" aria-labelledby="tools-title">
+        <h2 id="tools-title">Choose a tool for your next step</h2>
         <div>
-          <h2 id="start-title">Start with a structure</h2>
-          <p>Choose how to bring a molecule into the workspace.</p>
+          <h3><a href="https://chemvault.science/workbench" data-cv-link="main" data-cv-path="/workbench">Molecular Workbench</a></h3>
+          <p>Open a model from a knowledge entry or import a V2000 MOL or SDF file up to 2 MiB. Measure a 3D structure, add notes and save the workspace in <a href="https://chemvault.science/vault" data-cv-link="main" data-cv-path="/vault">My Vault</a> in this browser.</p>
         </div>
-        <nav aria-label="Start a workflow">
-          {workflows.map(({ mode, action, detail }) => (
-            <Link key={mode} href={{ pathname: '/molecule', query: { mode } }}>
-              <strong>{action}</strong>
-              <span>{detail}</span>
-              <span aria-hidden="true">→</span>
-            </Link>
-          ))}
-        </nav>
-      </section>
-      <section className="studio-desktop" aria-labelledby="quantum-title">
-        <h2 id="quantum-title">Quantum calculations on Windows</h2>
         <div>
-          <p>Review structure details in your browser. To run a calculation, use the Windows desktop app with a configured local engine and any required licence.</p>
-          <div className="studio-actions">
-            <Link href="/molecule?workflow=quantum">Open structure details</Link>
-            <a href="https://download.chemvault.science/" data-cv-link="download">Download Center</a>
-          </div>
+          <h3><Link href="/molecule">Molecule Studio</Link></h3>
+          <p>Draw, import and export structures in your browser. Download the coordinates in their original format before leaving. SMILES captures the editor text and PNG captures the viewer image.</p>
+        </div>
+        <div>
+          <h3 id="quantum-title"><a href="https://download.chemvault.science/apps/chemvault-molecular-model/" data-cv-link="download" data-cv-path="/apps/chemvault-molecular-model/">ChemVault Molecular Model (Windows)</a></h3>
+          <p>Open coordinate files or use SMILES on Windows. Install and configure a local engine for calculations. Projects and results stay on that PC. In the browser you can <Link href="/molecule?workflow=quantum">review structure details</Link>.</p>
+        </div>
+      </section>
+
+      <section className="studio-transfer" aria-labelledby="transfer-title">
+        <h2 id="transfer-title">Moving a structure between tools</h2>
+        <div>
+          <p>Download a compatible V2000 MOL or SDF file and open it in the other tool. Workbench exports the selected record’s atoms, bonds and coordinates. Choose SDF to keep its data fields. Keep the original file for other records.</p>
+          <p>For Workbench notes, selections, measurements and annotations, export a <code>.cvault</code> backup and import it through My Vault. <Link href="/molecules">My Molecules</Link> is separate from My Vault. Signing in does not sync local workspaces or send notes to Files.</p>
         </div>
       </section>
       <DesktopQuantumWelcome />

@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 
-const siteName = 'ChemVault Molecule Studio';
+const siteName = 'Molecule Studio';
 
 export function studioMetadata(path: string, title: string, description: string): Metadata {
   const name = title ? `${title} | ${siteName}` : siteName;

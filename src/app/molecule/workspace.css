@@ -49,6 +49,7 @@
   box-shadow: var(--cv-shadow);
 }
 .studio-data strong { color: var(--cv-text); font-weight: 600; }
+.studio-data a { color: var(--cv-primary); text-decoration: underline; text-underline-offset: 3px; }
 .studio-panes {
   display: grid;
   grid-template-columns: minmax(360px, .82fr) minmax(0, 1.18fr);

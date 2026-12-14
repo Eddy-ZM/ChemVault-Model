@@ -73,7 +73,7 @@ export function ExportPanel({
         <span title={namePreview}>{namePreview}</span>
       </div>
       <div>
-        <p>Coordinates keep their original format. SMILES uses the editor text.</p>
+        <p>Save before leaving. Coordinates keep their format. SMILES uses the editor text, which may differ from the viewer.</p>
         <div className="studio-export-actions">
           <ExportButton disabled={!available.smiles || loadingExport} onClick={onExportSmiles}>SMILES</ExportButton>
           <ExportButton disabled={!available.structure || loadingExport} onClick={onExportStructure}>

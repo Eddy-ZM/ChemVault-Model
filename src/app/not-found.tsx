@@ -1,6 +1,6 @@
 import Link from 'next/link';
 
-export const metadata = { title: 'Page not found | ChemVault Molecule Studio' };
+export const metadata = { title: 'Page not found | Molecule Studio' };
 
 export default function NotFound() {
   return (

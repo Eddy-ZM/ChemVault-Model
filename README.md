@@ -1,6 +1,11 @@
-# ChemVault Molecule Studio
+# Molecule Studio
 
-ChemVault Molecule Studio is a ChemVault application for molecule search, 2D input, file import, 3D visualization, structure export, and desktop quantum-calculation workflows.
+[Molecule Studio](https://model.chemvault.science/) is ChemVault’s web workspace for drawing, importing, inspecting and exporting structures.
+
+- For a structure from a knowledge entry, [Molecular Workbench](https://chemvault.science/workbench) supports 3D measurements, annotations and notes. It accepts compatible V2000 MOL and SDF files up to 2 MiB.
+- To work with a local calculation engine, see [ChemVault Molecular Model (Windows)](https://download.chemvault.science/apps/chemvault-molecular-model/). Projects and calculation records stay on the PC.
+- Transfer a structure manually with a compatible MOL or SDF file. It carries atoms, bonds and coordinates. SDF can also carry data fields. Export a .cvault backup from Workbench or [My Vault](https://chemvault.science/vault) to keep notes, measurements, selections and annotations.
+- [My Molecules](https://model.chemvault.science/molecules/) is independent of My Vault. Signing in does not synchronize local workspaces or upload notes to Files.
 
 This README describes the website, Windows desktop app, and Apple app feature scope. It does not document internal implementation details.
 
@@ -9,7 +14,7 @@ This README describes the website, Windows desktop app, and Apple app feature sc
 The web version provides the Molecule Studio workspace at:
 
 ```text
-https://model.chemvault.science/molecule
+https://model.chemvault.science/molecule/
 ```
 
 Main website capabilities:
@@ -18,19 +23,20 @@ Main website capabilities:
 - Load common example molecules such as water, ethanol, benzene, caffeine, aspirin, paracetamol, ibuprofen, and glucose.
 - Enter or paste SMILES and generate a 3D structure for inspection.
 - Draw basic 2D molecular structures, choose elements from a periodic table, and generate molecule input from the sketch.
-- Upload local structure files including MOL, SDF, XYZ, PDB, CIF, SMILES, and text files.
+- Open MOL, SDF, XYZ, PDB and CIF coordinates locally, up to 8 MiB per file. Drawing and editing SMILES stay local until submission.
+- Loading an SMI, SMILES or TXT file sends the first token on the first nonempty line for online 3D generation and properties. PubChem searches and PDB ID lookups also need an online service.
 - Load PDB structures by four-character PDB ID.
 - Inspect molecule identifiers, formula, molecular weight, exact mass, LogP, TPSA, hydrogen-bond counts, rotatable bonds, rings, formal charge, SMILES, InChI, and InChIKey.
 - View molecules in 3D with ball-and-stick, stick, sphere, line, surface, space-filling, and PDB cartoon modes where appropriate.
 - Toggle hydrogens, atom labels, background color, and viewer reset.
-- Export structure files and PNG viewer images with user-selected naming style.
+- Export coordinates in their original format, the current editor text as SMILES, or the current viewer image as PNG. Download the result before leaving the page.
 - Use ChemVault account entry points for Profile, My Molecules, Settings, sign-in, and account creation.
 
 The web version includes an approximate electrostatic standard for loaded 3D structures. It is labeled as an approximate browser-side model and reports estimated partial charges, dipole vector, charge separation, and related warnings.
 
 ## Windows Desktop App
 
-ChemVault Model is the Windows desktop application package for Molecule Studio. It keeps the website workspace and adds Windows-only local desktop capabilities.
+ChemVault Molecular Model (Windows) provides the Molecule Studio workspace with local calculation engines. The v0.1.0 Windows release uses the shorter name ChemVault Model for the application window and filenames.
 
 Desktop app title:
 
@@ -40,8 +46,8 @@ ChemVault Model
 
 Desktop user experience:
 
-- Opens as a standalone Windows application, not as a browser tab.
-- Starts with the ChemVault Molecule Studio welcome screen.
+- Opens as a standalone Windows application.
+- Starts with the Molecule Studio welcome screen.
 - Uses a desktop-size, resizable window suitable for 1280 x 800 and larger displays.
 - Preserves the website layout, navigation, controls, visual style, 2D input workflows, file upload, WebGL/3Dmol rendering, and export behavior.
 
@@ -71,7 +77,7 @@ Professional workflow features:
 - Local ChemVault project workspace that groups repeated calculations by molecule.
 - Result comparison table across current and recent calculations.
 - 3D viewer quantum overlay for parsed partial charges and dipole summary.
-- Local history visible in Molecule Studio and My Molecules.
+- Local history visible in the Windows workspace and its My Molecules view.
 - Engine diagnostics for configured local and external engines.
 - Error review and repair suggestions for common Gaussian failures.
 - Reproducible run manifests with app build, engine version, calculation settings, resource settings, and SHA-256 provenance values.

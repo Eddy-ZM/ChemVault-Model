@@ -43,8 +43,8 @@ const pageMeta: Record<AccountPage, AccountPageMeta> = {
   },
   molecules: {
     title: 'My Molecules',
-    eyebrow: 'Local molecule workspace',
-    description: 'Review projects and calculation records stored on this device, plus account capabilities reported by User Center.',
+    eyebrow: 'Molecule Studio account',
+    description: 'Check your account access. Projects and calculations from ChemVault Molecular Model (Windows) stay on the PC that created them.',
     path: '/molecules',
     portalSection: 'account'
   },
@@ -162,7 +162,7 @@ export function UserAccountPage({ page }: { page: AccountPage }) {
             <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-600">{meta.description}</p>
           </div>
           <div className="flex flex-wrap items-center gap-3">
-            <StatusBadge tone={syncStatus === 'Synced' ? 'success' : syncStatus === 'Partial sync' ? 'warning' : 'neutral'}>{syncStatus}</StatusBadge>
+            <StatusBadge tone={syncStatus === 'Synced' ? 'success' : syncStatus === 'Partial sync' ? 'warning' : 'neutral'}>{user && page === 'molecules' ? 'Account · ' : ''}{syncStatus}</StatusBadge>
             {user ? (
               <button
                 type="button"
@@ -189,6 +189,13 @@ export function UserAccountPage({ page }: { page: AccountPage }) {
           </Link>
         ))}
       </nav>
+
+      {page === 'molecules' && (
+        <aside className="studio-vault-note" aria-label="Workbench storage">
+          <p>Looking for notes and measurements from <a href="https://chemvault.science/workbench" data-cv-link="main" data-cv-path="/workbench">Molecular Workbench</a>? Open <a href="https://chemvault.science/vault" data-cv-link="main" data-cv-path="/vault">My Vault</a> in the same browser profile.</p>
+          <p>My Molecules is separate. Signing in does not sync local workspaces or send notes to Files.</p>
+        </aside>
+      )}
 
       {!user ? (
         <SignedOutState meta={meta} loginHref={loginHref} registerUrl={registerUrl} />
@@ -358,9 +365,9 @@ function MoleculesContent({
           <div className="grid gap-3 sm:grid-cols-2">
             <Metric label="Project storage" value="Local device" />
             <Metric label="Cloud library entitlement" value={cloudSyncEnabled ? 'Available to account' : 'Not enabled'} />
-            <Metric label="Saved projects" value={formatQuota(quota?.savedProjectsRemaining)} />
-            <Metric label="Searches" value={formatQuota(quota?.searchesRemaining)} />
-            <Metric label="Exports" value={formatQuota(quota?.exportsRemaining)} />
+            <Metric label="Project slots remaining" value={formatQuota(quota?.savedProjectsRemaining)} />
+            <Metric label="Searches remaining" value={formatQuota(quota?.searchesRemaining)} />
+            <Metric label="Exports remaining" value={formatQuota(quota?.exportsRemaining)} />
           </div>
           <p className="mt-4 text-sm leading-6 text-slate-600">
             User Center reports account capabilities and quotas. This version does not upload or synchronize local molecule projects or calculation
@@ -370,10 +377,10 @@ function MoleculesContent({
 
         <Panel title="Workspace Actions" subtitle="Continue molecule work from the web app.">
           <div className="grid gap-3 md:grid-cols-2">
-            <ActionLink href="/molecule" title="Search molecules" description="Search by compound name or PubChem CID, then inspect 3D structure and properties." />
-            <ActionLink href="/molecule" title="Draw structure" description="Use the 2D sketcher and generate molecule data from a drawn structure." />
-            <ActionLink href="/molecule" title="Upload local structures" description="Import MOL, SDF, XYZ, PDB or SMILES files without uploading them to an account library." />
-            <ActionLink href="/molecule" title="Export current work" description="Export supported formats and images from the active molecule workspace." />
+            <ActionLink href="/molecule?mode=search" title="Search PubChem online" description="Search by compound name or PubChem CID, then inspect 3D structure and properties." />
+            <ActionLink href="/molecule?mode=draw" title="Draw a molecule" description="Sketch locally and generate 3D coordinates online." />
+            <ActionLink href="/molecule?mode=upload" title="Open a file" description="MOL, SDF, XYZ, PDB and CIF open locally. SMILES text uses online services." />
+            <ActionLink href="/molecule?mode=smiles" title="Enter SMILES" description="Generate a 3D structure online and export coordinates or an image." />
           </div>
         </Panel>
       </div>
@@ -416,7 +423,7 @@ function MoleculesContent({
           </div>
         ) : (
           <p className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 px-4 py-3 text-sm leading-6 text-slate-600">
-            No local ChemVault projects yet. Run a desktop quantum calculation to create one automatically.
+            No local projects here. Open ChemVault Molecular Model (Windows) on the PC where you ran the calculation.
           </p>
         )}
       </Panel>
@@ -463,7 +470,7 @@ function MoleculesContent({
           </div>
         ) : (
           <p className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 px-4 py-3 text-sm leading-6 text-slate-600">
-            No local quantum calculation records yet. Run a desktop calculation in Molecule Studio to save a local record here.
+            No local calculation records here. ChemVault Molecular Model (Windows) saves calculations in its own desktop workspace.
           </p>
         )}
       </Panel>
@@ -537,7 +544,7 @@ function SignedOutState({ loginHref, meta, registerUrl }: { loginHref: Route; me
     <section className="studio-guest">
       <div>
         <h2>Sign in to open {meta.title}</h2>
-        <p>Your ChemVault account controls your profile and access. Molecular files and desktop calculation records stay on this device.</p>
+        <p>Your ChemVault account controls your profile and permissions. Export any structure you want to keep before leaving the workspace.</p>
         <div className="studio-actions">
           <Link href={loginHref} className="cv-btn cv-primary">Sign in</Link>
           {canReachConfiguredUserApi() && <a href={registerUrl} className="cv-btn">Create account</a>}

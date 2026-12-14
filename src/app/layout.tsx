@@ -7,7 +7,7 @@ import './globals.css';
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://model.chemvault.science'),
-  applicationName: 'ChemVault Molecule Studio',
+  applicationName: 'Molecule Studio',
   icons: {
     icon: { url: '/cv/mark.svg', type: 'image/svg+xml' },
     apple: '/assets/chemvault-apple-touch-icon.png'

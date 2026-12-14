@@ -35,7 +35,7 @@ export function UploadMode({ onLoadFile, loading, error }: Props) {
     }
     if (file.size > MAX_FILE_SIZE) {
       setSelectedFile(null);
-      setLocalError('File is too large. Please upload a structure file smaller than 8 MB.');
+      setLocalError('File is too large. Choose a file up to 8 MiB.');
       return;
     }
     const extension = `.${file.name.split('.').pop()?.toLowerCase() || ''}`;
@@ -77,7 +77,7 @@ export function UploadMode({ onLoadFile, loading, error }: Props) {
     <section className="studio-form">
       <div className="max-w-3xl">
         <h2 className="studio-input-title">Open a structure file</h2>
-        <p className="mt-2 text-sm leading-6 text-slate-600">Coordinate files open on this device. Loading SMILES text sends it to the online 3D generation service.</p>
+        <p className="mt-2 text-sm leading-6 text-slate-600">MOL, SDF, XYZ, PDB and CIF coordinates open locally. Loading SMI, SMILES or TXT sends the first SMILES string to online services for 3D generation and properties.</p>
       </div>
 
       <div className="studio-import">
@@ -93,7 +93,7 @@ export function UploadMode({ onLoadFile, loading, error }: Props) {
           }`}
         >
           <p className="text-base font-semibold text-slate-950">Drop a file here or choose one</p>
-          <p className="mt-2 max-w-xl text-sm leading-6 text-slate-600">{SUPPORTED_FORMATS.join(', ')} · Up to 8 MB</p>
+          <p className="mt-2 max-w-xl text-sm leading-6 text-slate-600">{SUPPORTED_FORMATS.join(', ')} · Up to 8 MiB</p>
           <button
             type="button"
             onClick={() => inputRef.current?.click()}
@@ -104,7 +104,7 @@ export function UploadMode({ onLoadFile, loading, error }: Props) {
           <input
             ref={inputRef}
             type="file"
-            accept=".mol,.sdf,.xyz,.pdb,.cif,.smi,.smiles,.txt"
+            accept={SUPPORTED_FORMATS.join(',')}
             onChange={onFileInput}
             aria-label="Structure file"
             hidden
@@ -116,8 +116,11 @@ export function UploadMode({ onLoadFile, loading, error }: Props) {
           {selectedFile ? (
             <div className="mt-2 space-y-1 text-sm text-slate-700" role="status">
               <p className="break-all font-semibold text-slate-950">{selectedFile.name}</p>
-              <p>Size: {(selectedFile.size / 1024).toFixed(1)} KB</p>
+              <p>Size: {(selectedFile.size / 1024).toFixed(1)} KiB</p>
               <p>Format: {fileFormat?.toUpperCase()}</p>
+              {fileFormat === 'smi' && (
+                <p className="cv-callout">Load File sends the first word on the first non-empty line online. Only continue if you can share this structure.</p>
+              )}
             </div>
           ) : (
             <p className="mt-3 text-sm text-slate-500">No file selected.</p>

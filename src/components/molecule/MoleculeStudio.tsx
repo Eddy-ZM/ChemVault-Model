@@ -457,7 +457,7 @@ export function MoleculeStudio() {
           throw new Error('Uploaded file is empty.');
         }
         if (fileSize > 8 * 1024 * 1024) {
-          throw new Error('File is too large. Please upload a structure file smaller than 8 MB.');
+          throw new Error('File is too large. Choose a file up to 8 MiB.');
         }
 
         if (format === 'smi' || format === 'smiles' || format === 'txt') {
@@ -730,7 +730,7 @@ export function MoleculeStudio() {
     <div className="studio-workspace">
       <main id="main">
         <div className="studio-toolstrip">
-          <h1 className="sr-only">2D Input Workspace</h1>
+          <h1 className="sr-only">Molecule Studio workspace</h1>
           <MoleculeModeTabs activeMode={activeMode} onChange={setActiveMode} />
           <DataProcessingNotice />
         </div>

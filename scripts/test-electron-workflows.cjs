@@ -27,53 +27,83 @@ const userDataDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'chemvault-elect
   try {
     const window = await app.firstWindow({ timeout: 60_000 });
     await window.waitForLoadState('domcontentloaded');
+    const profile = await app.evaluate(({ app }) => app.getPath('userData'));
+    assert.equal(fs.realpathSync(profile), fs.realpathSync(userDataDirectory), 'Require the isolated Electron profile.');
     assert.equal(await window.evaluate(() => Boolean(window.chemVaultDesktop?.isDesktop)), true);
 
-    await window.getByRole('heading', { name: 'ChemVault Molecule Studio' }).waitFor();
-    await window.getByRole('link', { name: 'Explore molecules' }).click();
+    // The comparison section also links to Studio. Exercise the primary entry,
+    // independently of its marketing copy and of the mode-specific deep links.
+    const main = window.getByRole('main');
+    const intro = main.getByRole('region', { name: 'Molecule Studio', exact: true });
+    await intro.getByRole('heading', { level: 1, name: 'Molecule Studio', exact: true }).waitFor();
+    const openWorkspace = intro.getByRole('link', { name: /\S/u })
+      .and(intro.locator('a[href="/molecule/"], a[href="/molecule"]'));
+    await openWorkspace.click();
     await window.waitForURL(/\/molecule\/?$/u);
-    await window.getByRole('heading', { name: '2D Input Workspace' }).waitFor();
+    await main.getByRole('heading', { level: 1, name: 'Molecule Studio workspace', exact: true }).waitFor();
 
+    // SMILES is also an export action. Check the input group and the panel
+    // the user actually reaches instead of relying on document order.
+    const inputs = main.getByRole('group', { name: 'Structure input', exact: true });
+    const mode = (name) => inputs.getByRole('button', { name, exact: true });
     for (const tab of ['Search', 'SMILES', 'Draw', 'Upload', 'PDB']) {
-      await window.getByRole('button', { name: tab, exact: true }).first().waitFor();
+      await mode(tab).waitFor();
     }
-    await window.getByRole('button', { name: 'SMILES', exact: true }).first().click();
-    await window.getByText('Enter SMILES', { exact: true }).waitFor();
-    await window.getByRole('button', { name: 'Search', exact: true }).first().click();
-
-    await window.getByRole('button', { name: 'Upload', exact: true }).first().click();
+    for (const [name, panel] of [['SMILES', 'Enter SMILES'], ['Search', 'Search PubChem'], ['Upload', 'Open a structure file']]) {
+      await mode(name).click();
+      await main.getByRole('heading', { name: panel, exact: true }).waitFor();
+      assert.equal(await mode(name).getAttribute('aria-pressed'), 'true');
+    }
     const waterXyz = '3\nElectron workflow fixture: water\nO 0.000000 0.000000 0.000000\nH 0.000000 0.757000 0.586000\nH 0.000000 -0.757000 0.586000\n';
-    await window.locator('input[type="file"]').setInputFiles({
+    await main.getByLabel('Structure file', { exact: true }).setInputFiles({
       name: 'water.xyz',
       mimeType: 'chemical/x-xyz',
       buffer: Buffer.from(waterXyz)
     });
     await window.getByRole('button', { name: 'Load File' }).click();
-    await window.getByText('Imported water.xyz', { exact: true }).waitFor();
-    await window.getByText('Structure loaded', { exact: true }).first().waitFor();
-    const renderSurface = window.locator('canvas').last();
+    const viewer = main.getByRole('region', { name: 'Molecular structure', exact: true });
+    await viewer.getByText('Imported water.xyz', { exact: true }).waitFor();
+    await viewer.getByText('Structure loaded', { exact: true }).waitFor();
+    const renderSurface = viewer.locator('canvas:visible');
     await renderSurface.waitFor();
     const renderSize = await renderSurface.evaluate((canvas) => ({ width: canvas.width, height: canvas.height }));
     assert.ok(renderSize.width > 100 && renderSize.height > 100, '3D viewer canvas must have a stable non-zero render surface.');
 
+    // Read the local blob during the click, before the viewer revokes its URL.
+    // Avoid a native save dialog and never intercept unrelated links.
     await window.evaluate(() => {
-      window.__chemVaultOriginalAnchorClick = HTMLAnchorElement.prototype.click;
-      HTMLAnchorElement.prototype.click = function captureExport() {
-        window.__chemVaultExportCapture = { download: this.download, href: this.href };
-      };
+      document.addEventListener('click', function captureExport(event) {
+        const link = event.target.closest('a[download]');
+        if (!link) return;
+        event.preventDefault();
+        document.removeEventListener('click', captureExport, true);
+        window.__chemVaultExportCapture = {
+          download: link.download,
+          href: link.href,
+          contents: link.protocol === 'blob:' ? fetch(link.href).then((response) => response.text()) : null
+        };
+      }, true);
     });
-    await window.getByRole('button', { name: 'XYZ', exact: true }).click();
+    await main.getByRole('region', { name: 'Export actions' }).getByRole('button', { name: 'XYZ', exact: true }).click();
     await window.waitForFunction(() => Boolean(window.__chemVaultExportCapture?.download));
-    const exported = await window.evaluate(() => {
+    const exported = await window.evaluate(async () => {
       const capture = window.__chemVaultExportCapture;
-      if (window.__chemVaultOriginalAnchorClick) HTMLAnchorElement.prototype.click = window.__chemVaultOriginalAnchorClick;
-      delete window.__chemVaultOriginalAnchorClick;
       delete window.__chemVaultExportCapture;
-      return capture;
+      return { ...capture, contents: await capture.contents };
     });
     assert.match(exported.download, /water.*\.xyz$/iu);
     assert.match(exported.href, /^blob:/u);
+    assert.equal(exported.contents, waterXyz, 'XYZ export must preserve the imported coordinates.');
 
+    // Make the missing-engine case deterministic even on a PC with ORCA installed.
+    const missingEngine = path.join(userDataDirectory, 'unavailable-orca.exe');
+    assert.equal(fs.existsSync(missingEngine), false);
+    const configured = await window.evaluate(async (executablePath) => {
+      const desktop = window.chemVaultDesktop;
+      await desktop.saveExternalQuantumConfig({ engine: 'orca', executablePath });
+      return desktop.getExternalQuantumConfig('orca');
+    }, missingEngine);
+    assert.equal(configured.executablePath, missingEngine);
     const engineContract = await window.evaluate(async ({ xyz }) => {
       const desktop = window.chemVaultDesktop;
       if (!desktop) throw new Error('Desktop API is unavailable.');

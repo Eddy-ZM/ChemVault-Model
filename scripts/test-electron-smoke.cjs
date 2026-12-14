@@ -22,6 +22,8 @@ assert.equal(result.status, 0, result.stderr || result.stdout);
 assert.equal(fs.existsSync(output), true, 'Electron did not write its smoke result.');
 const smoke = JSON.parse(fs.readFileSync(output, 'utf8'));
 assert.equal(smoke.desktopBridge, true);
-assert.match(smoke.body, /Molecule Studio|ChemVault/u);
+// Shared navigation can also render on a missing route. Require both panels.
+assert.match(smoke.body, /\bSMILES\b/u);
+assert.match(smoke.body, /\b3D viewer\b/iu);
 fs.rmSync(directory, { recursive: true, force: true });
 console.log('Electron UI smoke test passed.');

@@ -16,8 +16,7 @@ if (!fs.existsSync(releaseDir)) {
 }
 
 const artifacts = fs.readdirSync(releaseDir)
-  .filter((name) => /\.(exe|blockmap|yml)$/iu.test(name))
-  .filter((name) => name !== 'builder-debug.yml')
+  .filter((name) => /\.exe(?:\.blockmap)?$/iu.test(name) || name === 'latest.yml')
   .sort((first, second) => first.localeCompare(second))
   .map((name) => {
     const filePath = path.join(releaseDir, name);
@@ -61,7 +60,15 @@ function releaseNotes(nextManifest) {
     .map((artifact) => `| ${artifact.fileName} | ${artifact.sizeBytes} | \`${artifact.sha256}\` |`)
     .join('\n');
 
-  return `# ChemVault Model ${nextManifest.version} Windows Release
+  return `# ChemVault Model ${nextManifest.version} for Windows x64
+
+**Beta • Unsigned Windows binaries**
+
+Choose **Setup** to install the desktop app or **Portable** to run it without an installer. Both open the Molecule Studio workspace. Local calculation engines require separate configuration.
+
+Check the SHA-256 of the file you downloaded against the table below. Windows may show an unknown publisher warning. The checksum verifies the file contents and does not authenticate the publisher.
+
+## Build information
 
 Generated: ${nextManifest.generatedAt}
 Source commit: ${nextManifest.source.commit || 'unavailable'}
@@ -75,8 +82,7 @@ ${rows || '| No artifacts found | 0 | N/A |'}
 
 ## Notes
 
-- Windows x64 installer and portable builds are produced in \`${nextManifest.releaseDirectory}\`.
-- The installer is not code-signed in this release.
+- Open [the download center](https://download.chemvault.science/apps/chemvault-molecular-model/) for requirements and the package comparison.
 - ${nextManifest.copyright}
 `;
 }

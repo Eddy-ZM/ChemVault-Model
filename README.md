@@ -36,7 +36,7 @@ The web version includes an approximate electrostatic standard for loaded 3D str
 
 ## Windows Desktop App
 
-ChemVault Molecular Model (Windows) provides the Molecule Studio workspace with local calculation engines. The v0.1.0 Windows release uses the shorter name ChemVault Model for the application window and filenames.
+ChemVault Molecular Model (Windows) provides the Molecule Studio workspace with local calculation engines. The Windows application, shortcuts and package filenames use the shorter name ChemVault Model. The [current Windows beta](https://github.com/Eddy-ZM/ChemVault-Model/releases/latest) offers unsigned x64 Setup and Portable packages with SHA-256 checksums.
 
 Desktop app title:
 

@@ -92,6 +92,8 @@ jobs:
           path: |
             release/**/*.exe
             release/**/*.sha256
+            release/**/*.exe.blockmap
+            release/**/latest.yml
             release/**/*.json
             release/**/*.md
           if-no-files-found: error
@@ -104,9 +106,24 @@ jobs:
           RELEASE_TAG: ${{ steps.release_files.outputs.tag }}
           RELEASE_DIRECTORY: ${{ steps.release_files.outputs.release_directory }}
         run: |
+          $manifest = Get-Content -LiteralPath "$env:RELEASE_DIRECTORY/release-manifest.json" -Raw | ConvertFrom-Json
+          if ($manifest.source.commit -ne $env:GITHUB_SHA -or "v$($manifest.version)" -ne $env:RELEASE_TAG) {
+            throw 'Release manifest does not match the tagged source.'
+          }
           $assets = @(
-            Get-ChildItem -LiteralPath $env:RELEASE_DIRECTORY -File | Where-Object { $_.Extension -in @('.exe', '.sha256', '.json', '.md') }
-            Get-Item -LiteralPath 'release/distribution-manifest.json'
+            foreach ($artifact in $manifest.artifacts) {
+              $name = $artifact.fileName
+              if ($name -notmatch '^(?:ChemVault-Model-[\w.-]+\.exe(?:\.blockmap)?|latest\.yml)$') {
+                throw "Unrecognized release artifact $name"
+              }
+              $file = Get-Item -LiteralPath (Join-Path $env:RELEASE_DIRECTORY $name) -ErrorAction Stop
+              if ($file.Length -ne $artifact.sizeBytes -or (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash -ne $artifact.sha256) {
+                throw "Release checksum mismatch for $name"
+              }
+              $file
+              if ($name.EndsWith('.exe')) { Get-Item -LiteralPath "$($file.FullName).sha256" -ErrorAction Stop }
+            }
+            Get-Item -LiteralPath "$env:RELEASE_DIRECTORY/release-manifest.json", "$env:RELEASE_DIRECTORY/release-notes.md", 'release/distribution-manifest.json' -ErrorAction Stop
           ) | Select-Object -ExpandProperty FullName -Unique
           if (gh release view $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY 2>$null) {
             gh release upload $env:RELEASE_TAG @assets --clobber --repo $env:GITHUB_REPOSITORY
@@ -121,6 +138,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ steps.release_files.outputs.tag }}
+          RELEASE_DIRECTORY: ${{ steps.release_files.outputs.release_directory }}
         run: |
           $release = gh release view $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --json assets,url,isDraft,isPrerelease,tagName | ConvertFrom-Json
           if ($release.isDraft -or $release.isPrerelease) { throw 'Published release is still a draft or prerelease.' }
@@ -129,4 +147,17 @@ jobs:
           if (-not ($names | Where-Object { $_ -like 'ChemVault-Model-Setup-*.exe' })) { throw 'Published release is missing the Setup executable.' }
           if (-not ($names | Where-Object { $_ -like 'ChemVault-Model-Portable-*.exe' })) { throw 'Published release is missing the Portable executable.' }
           if (-not ($names -contains 'release-manifest.json')) { throw 'Published release is missing release-manifest.json.' }
+          $manifest = Get-Content -LiteralPath "$env:RELEASE_DIRECTORY/release-manifest.json" -Raw | ConvertFrom-Json
+          foreach ($artifact in $manifest.artifacts) {
+            $uploaded = @($release.assets | Where-Object { $_.name -eq $artifact.fileName })
+            if ($uploaded.Count -ne 1 -or $uploaded[0].size -ne $artifact.sizeBytes) {
+              throw "Missing or incomplete release file $($artifact.fileName)"
+            }
+            if ($artifact.fileName.EndsWith('.exe') -and "$($artifact.fileName).sha256" -notin $names) {
+              throw "Missing checksum for $($artifact.fileName)"
+            }
+          }
+          foreach ($name in 'distribution-manifest.json', 'release-notes.md') {
+            if ($name -notin $names) { throw "Missing release metadata $name" }
+          }
           Write-Output "Verified release: $($release.url)"

@@ -6,7 +6,7 @@ type Representation = 'ball-and-stick' | 'stick' | 'sphere' | 'line' | 'surface'
 type StructureFormat = 'sdf' | 'mol' | 'molfile' | 'xyz' | 'pdb' | 'cif';
 type LabelOptions = { position: { x: number; y: number; z: number }; backgroundColor: string; fontColor: string; fontSize: number; inFront: boolean; alignment: string };
 type SurfaceType = { VDW: number };
-type ThreeDMolAtom = { elem: string; index?: number; serial?: number; x: number; y: number; z: number };
+type ThreeDMolAtom = { elem: string; index?: number; serial?: number; x: number; y: number; z: number; bonds: number[] };
 type ThreeDMolModel = { selectedAtoms: (query: unknown) => ThreeDMolAtom[] };
 type ThreeDMolViewer = {
   divwatcher?: ResizeObserver;
@@ -26,7 +26,12 @@ type ThreeDMolViewer = {
   pngURI: () => string;
   resize?: () => void;
 };
-type ThreeDMolApi = { createViewer: (element: HTMLElement, options: { backgroundAlpha?: number; backgroundColor?: string | number; defaultcolors: unknown }) => ThreeDMolViewer; rasmolElementColors: unknown; SurfaceType: SurfaceType };
+type ThreeDMolApi = {
+  createViewer: (element: HTMLElement, options: { backgroundAlpha?: number; backgroundColor?: string | number; defaultcolors: unknown }) => ThreeDMolViewer;
+  Parsers: Record<string, (text: string, options: { assignBonds: boolean }) => ThreeDMolAtom[][]>;
+  rasmolElementColors: unknown;
+  SurfaceType: SurfaceType;
+};
 type QuantumVisualOverlay = {
   charges?: Array<{ charge: number; element: string; index: number }>;
   createdAt?: string;
@@ -499,12 +504,42 @@ export const MoleculeViewer3D = forwardRef<MoleculeViewerHandle, Props>(function
 MoleculeViewer3D.displayName = 'MoleculeViewer3D';
 
 function normalizeFormat(format: StructureFormat): string {
-  if (format === 'mol') return 'mol';
-  if (format === 'molfile') return 'mol';
+  // 3Dmol uses its SDF parser for both MOL and SDF. A "mol" parser does
+  // not exist in the bundled version and would invoke format guessing.
   if (format === 'xyz') return 'xyz';
   if (format === 'pdb') return 'pdb';
   if (format === 'cif') return 'cif';
   return 'sdf';
+}
+
+// Parse the same first model as the viewer, before clearing the existing
+// model or changing export data. The parser works even without WebGL.
+export function checkUploadCoordinates(data: string, format: StructureFormat) {
+  const key = normalizeFormat(format);
+  const parse = (window as { $3Dmol?: ThreeDMolApi }).$3Dmol?.Parsers?.[key];
+  if (!parse) {
+    throw new Error('The local structure reader is unavailable. Your current structure is unchanged. Wait a moment and retry Load File.');
+  }
+  try {
+    const atoms = parse(data, { assignBonds: false })[0];
+    if (!atoms?.length || atoms.some(atom => !atom.elem || ![atom.x, atom.y, atom.z].every(Number.isFinite))) {
+      throw new Error('Missing coordinates');
+    }
+    if (key === 'sdf') {
+      // The viewer tolerates a missing terminator and silently skips broken
+      // bond references. Reject a partial first record instead.
+      const end = data.search(/^\$\$\$\$[ \t]*$/m);
+      const record = end < 0 ? data : data.slice(0, end);
+      const counts = record.split(/\r?\n|\r/, 4)[3];
+      const declared = /V3000\s*$/.test(counts)
+        ? Number(/^M  V30 COUNTS\s+\d+\s+(\d+)/m.exec(record)?.[1])
+        : Number(counts.slice(3, 6));
+      const actual = atoms.reduce((count, atom) => count + atom.bonds.length, 0) / 2;
+      if (!/^M  END[ \t]*$/m.test(record) || actual !== declared) throw new Error('Incomplete record');
+    }
+  } catch {
+    throw new Error(`Could not read the ${format.toUpperCase()} structure. The previous view and downloads are unchanged. Check the file format and coordinates, then choose a complete file.`);
+  }
 }
 
 function getStyleForRepresentation(representation: Representation) {

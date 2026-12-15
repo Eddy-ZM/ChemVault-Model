@@ -25,7 +25,7 @@ export function Header() {
   // open in the system browser, without the local web preview port mapping.
   return (
     <>
-      {desktop === false && <Script src="/cv/suite.js?v=41d26712be3e" strategy="afterInteractive" />}
+      {desktop === false && <Script src="/cv/suite.js?v=693edef40b51" strategy="afterInteractive" />}
       <a className="studio-skip" href="#main">Skip to content</a>
       <header className="cv-bar studio-header">
         {desktop ? (

@@ -7,7 +7,7 @@ import { downloadText, fileNameForFormat, safeFileBaseName } from '@/lib/chem/fi
 import { createBrandedPngDataUrl } from '@/lib/chem/exportBranding';
 import { emptyProperties } from '@/lib/chem/moleculeUtils';
 import { normalizeSmiles } from '@/lib/chem/smiles';
-import { MoleculeViewerHandle } from '@/components/molecule/MoleculeViewer3D';
+import { checkUploadCoordinates, MoleculeViewerHandle } from '@/components/molecule/MoleculeViewer3D';
 import { MOLECULE_MODES, MoleculeMode, MoleculeModeTabs } from '@/components/molecule/MoleculeModeTabs';
 import { SearchMode } from '@/components/molecule/SearchMode';
 import { SmilesMode } from '@/components/molecule/SmilesMode';
@@ -86,6 +86,7 @@ export function MoleculeStudio() {
   const [loadingPdb, setLoadingPdb] = useState(false);
   const [loadingUpload, setLoadingUpload] = useState(false);
   const [loadingExport, setLoadingExport] = useState(false);
+  const [exportNotice, setExportNotice] = useState<string | null>(null);
 
   const [representation, setRepresentation] = useState<Representation>('ball-and-stick');
   const [background, setBackground] = useState('white');
@@ -119,6 +120,7 @@ export function MoleculeStudio() {
   );
 
   const syncViewer = useCallback((nextData: string | null, nextFormat: StructureFormat) => {
+    setExportNotice(null);
     setStructure({ data: nextData, format: nextFormat });
     setCurrentMolecule((prev) => ({ ...prev, structureData: nextData, structureFormat: nextFormat }));
     try {
@@ -454,7 +456,7 @@ export function MoleculeStudio() {
       setLoadingUpload(true);
       try {
         if (!content.trim()) {
-          throw new Error('Uploaded file is empty.');
+          throw new Error('The file is empty. Your view is unchanged. Choose a file with coordinates or SMILES.');
         }
         if (fileSize > 8 * 1024 * 1024) {
           throw new Error('File is too large. Choose a file up to 8 MiB.');
@@ -475,6 +477,7 @@ export function MoleculeStudio() {
 
         if (format === 'sdf' || format === 'mol' || format === 'xyz' || format === 'pdb' || format === 'cif') {
           const structureFormat = format;
+          checkUploadCoordinates(content, structureFormat);
           setProperties(emptyProperties());
           setPdbMeta(undefined);
           setCurrentMolecule({
@@ -497,12 +500,11 @@ export function MoleculeStudio() {
       } catch (error) {
         const message = error instanceof Error ? error.message : 'File import failed';
         setModeError('upload', message);
-        toast(message, 'error');
       } finally {
         setLoadingUpload(false);
       }
     },
-    [clearModeError, generate3DFromSmiles, setModeError, syncViewer, toast]
+    [clearModeError, generate3DFromSmiles, setModeError, syncViewer]
   );
 
   const loadPdb = useCallback(
@@ -600,10 +602,11 @@ export function MoleculeStudio() {
         return;
       }
       try {
-        downloadText(fileNameForFormat(format, exportBaseName), content, mimeForFormat(format));
-        toast(`${format.toUpperCase()} download requested. Check your browser’s downloads.`, 'info');
+        const filename = fileNameForFormat(format, exportBaseName);
+        downloadText(filename, content, mimeForFormat(format));
+        setExportNotice(`${format.toUpperCase()} download requested. Check your browser’s Downloads for ${filename}.`);
       } catch {
-        toast('Could not start the download. Check browser permissions and try again.', 'error');
+        setExportNotice('Could not start the download. Check browser permissions and try again.');
         return;
       }
       void trackProductEvent('export_completed', { source: 'structure', format, status: 'completed' });
@@ -623,7 +626,7 @@ export function MoleculeStudio() {
     try {
       const uri = viewerRef.current?.exportPng();
       if (!uri) {
-        toast('3D viewer has no image yet.', 'error');
+        setExportNotice('The 3D viewer has no image yet. Wait for the model or download the coordinates.');
       } else {
         const brandedUri = await createBrandedPngDataUrl(uri);
         const response = await fetch(brandedUri);
@@ -636,20 +639,21 @@ export function MoleculeStudio() {
         link.click();
         document.body.removeChild(link);
         window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-        toast('PNG download requested. Check your browser’s downloads.', 'info');
+        setExportNotice(`PNG download requested. Check your browser’s Downloads for ${link.download}.`);
         void trackProductEvent('export_completed', { source: 'viewer', format: 'png', status: 'completed' });
       }
     } catch {
-      toast('PNG export failed.', 'error');
+      setExportNotice('PNG export failed. Retry with a visible model or download the coordinates.');
     } finally {
       setLoadingExport(false);
     }
-  }, [exportBaseName, toast]);
+  }, [exportBaseName]);
 
   useEffect(() => {
     const keyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.repeat || event.isComposing || event.keyCode === 229 || event.altKey) return;
       if (document.querySelector('dialog[open]') || event.composedPath().some((node) => node instanceof HTMLDialogElement)) return;
-      if (event.target instanceof HTMLElement && event.target.matches('input, textarea, [contenteditable]')) return;
+      if (event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.matches('input, textarea, select, [role=textbox]'))) return;
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z' && !event.shiftKey) {
         event.preventDefault();
         handleUndo();
@@ -658,14 +662,15 @@ export function MoleculeStudio() {
         event.preventDefault();
         handleRedo();
       }
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+      if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === 's') {
         event.preventDefault();
-        exportSmiles();
+        if (activeMode === 'upload' && structure.data) exportStructure();
+        else exportSmiles();
       }
     };
     window.addEventListener('keydown', keyDown);
     return () => window.removeEventListener('keydown', keyDown);
-  }, [exportSmiles, handleRedo, handleUndo]);
+  }, [activeMode, exportSmiles, exportStructure, handleRedo, handleUndo, structure.data]);
 
   useEffect(() => {
     viewerRef.current?.setStyleConfig({
@@ -768,7 +773,10 @@ export function MoleculeStudio() {
                 error={modeErrors.draw}
               />
             ) : null}
-            {activeMode === 'upload' ? <UploadMode onLoadFile={loadUploadedFile} loading={loadingUpload || loading3D} error={modeErrors.upload} /> : null}
+            <div hidden={activeMode !== 'upload'}>
+              <UploadMode onLoadFile={loadUploadedFile} onSelectionChange={() => clearModeError('upload')}
+                loading={loadingUpload || loading3D} error={modeErrors.upload} />
+            </div>
             {activeMode === 'pdb' ? <PdbMode onLoadPdb={loadPdb} loading={loadingPdb} error={modeErrors.pdb} metadata={pdbMeta} /> : null}
           </div>
 
@@ -808,6 +816,7 @@ export function MoleculeStudio() {
             </ViewerPanel>
             <ExportPanel
               available={exportAvailability}
+              notice={exportNotice}
               customName={customExportName}
               namePreview={exportBaseName}
               nameSource={exportNameSource}

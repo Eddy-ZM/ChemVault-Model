@@ -88,10 +88,13 @@
   border-radius: var(--cv-radius);
 }
 .studio-selection { padding-top: 20px; }
+.studio-import [role=alert] { overflow-wrap: anywhere; border-inline-start: 3px solid var(--cv-error); }
+.studio-import [role=alert] a { color: var(--cv-primary); }
 .studio-selection p { overflow-wrap: anywhere; }
 .studio-output {
   display: flex;
   flex-direction: column;
+  scroll-margin-top: 8px;
   gap: 12px;
   padding: 16px 20px;
 }
@@ -109,9 +112,9 @@
   color: var(--cv-muted);
   font-size: var(--cv-label);
 }
-.studio-source strong { flex: none; font-weight: 400; }
+.studio-source strong { flex: none; max-width: 100%; font-weight: 400; }
 .studio-source strong[data-loaded=true] { color: var(--cv-success); font-weight: 600; }
-.studio-source span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.studio-source span { overflow-wrap: anywhere; }
 .studio-controls fieldset { min-width: 0; flex-wrap: wrap; align-items: flex-end; }
 .studio-controls fieldset:disabled :is(.cv-btn,.cv-field) { color: var(--cv-disabled); }
 .studio-controls label {
@@ -147,11 +150,12 @@
 }
 .studio-renderer .bg-black .studio-viewer-note { color: #fff; }
 .studio-gestures { color: var(--cv-muted); font-size: var(--cv-label); }
-.studio-export { display: grid; gap: 8px; padding-top: 12px; border-top: var(--cv-rule); }
+.studio-export { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding-top: 12px; border-top: var(--cv-rule); }
 .studio-export > div { flex-wrap: wrap; gap: 8px 12px; }
 .studio-export h3 { font-weight: 600; font-size: var(--cv-ui); }
 .studio-export label, .studio-export p { font-size: var(--cv-label); color: var(--cv-muted); }
 .studio-export p { flex: 1 1 220px; }
+.studio-export p.studio-export-notice { overflow-wrap: anywhere; color: var(--cv-text); }
 .studio-export input { flex: 1 1 120px; min-width: 0; max-width: 100%; }
 .studio-export span {
   flex: 1 1 80px;

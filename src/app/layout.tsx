@@ -20,7 +20,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html lang="en">
       <head>
-        <link rel="preload" as="style" href="/cv/shell.css?v=41d26712be3e" />
+        <link rel="preload" as="style" href="/cv/shell.css?v=693edef40b51" />
       </head>
       <body>
         <AuthProvider>

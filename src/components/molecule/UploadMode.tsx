@@ -1,6 +1,6 @@
 'use client';
 
-import { ChangeEvent, DragEvent, useMemo, useRef, useState } from 'react';
+import { ChangeEvent, DragEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { WorkbenchImport } from './DataProcessingNotice';
 import { FileFormat, inferFormatFromFilename } from '@/lib/chem/fileExport';
 
@@ -13,6 +13,7 @@ export type UploadPayload = {
 
 type Props = {
   onLoadFile: (payload: UploadPayload) => Promise<void>;
+  onSelectionChange: () => void;
   loading?: boolean;
   error?: string | null;
 };
@@ -20,28 +21,40 @@ type Props = {
 const SUPPORTED_FORMATS = ['.mol', '.sdf', '.xyz', '.pdb', '.cif', '.smi', '.smiles', '.txt'];
 const MAX_FILE_SIZE = 8 * 1024 * 1024;
 
-export function UploadMode({ onLoadFile, loading, error }: Props) {
+export function UploadMode({ onLoadFile, onSelectionChange, loading, error }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const alertRef = useRef<HTMLDivElement>(null);
+  const selection = useRef<HTMLElement>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
+  const [reading, setReading] = useState(false);
+  const busy = loading || reading;
 
   const fileFormat = useMemo(() => (selectedFile ? inferFormatFromFilename(selectedFile.name) : null), [selectedFile]);
 
+  useEffect(() => {
+    const target = alertRef.current;
+    if (!target || !target.getClientRects().length) return;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: 'center' });
+  }, [error, localError]);
+
+  useEffect(() => {
+    if (selectedFile) selection.current?.scrollIntoView({ block: 'nearest' });
+  }, [selectedFile]);
+
   const chooseFile = (file: File | null) => {
+    if (!file || busy) return;
+    if (error) setSelectedFile(null);
+    onSelectionChange();
     setLocalError(null);
-    if (!file) {
-      setSelectedFile(null);
-      return;
-    }
     if (file.size > MAX_FILE_SIZE) {
-      setSelectedFile(null);
       setLocalError('File is too large. Choose a file up to 8 MiB.');
       return;
     }
     const extension = `.${file.name.split('.').pop()?.toLowerCase() || ''}`;
     if (!SUPPORTED_FORMATS.includes(extension)) {
-      setSelectedFile(null);
       setLocalError(extension === '.cvault'
         ? 'A .cvault backup belongs in Workbench. Choose MOL or SDF to open only the structure here.'
         : 'Unsupported file format. Choose a listed format or export a compatible structure.');
@@ -62,16 +75,20 @@ export function UploadMode({ onLoadFile, loading, error }: Props) {
   };
 
   const loadFile = async () => {
+    if (busy || localError) return;
     if (!selectedFile) {
       setLocalError('Choose a structure file before loading.');
       return;
     }
+    setReading(true);
     let content: string;
     try {
       content = await selectedFile.text();
     } catch {
       setLocalError('This file could not be read. Choose it again or try another file.');
       return;
+    } finally {
+      setReading(false);
     }
     await onLoadFile({ content, format: inferFormatFromFilename(selectedFile.name), fileName: selectedFile.name, fileSize: selectedFile.size });
   };
@@ -100,6 +117,7 @@ export function UploadMode({ onLoadFile, loading, error }: Props) {
           <button
             type="button"
             onClick={() => inputRef.current?.click()}
+            disabled={busy}
             className="cv-btn mt-4"
           >
             Choose File
@@ -114,12 +132,22 @@ export function UploadMode({ onLoadFile, loading, error }: Props) {
           />
         </div>
 
-        <aside className="studio-selection">
+        {localError || error ? (
+          <div ref={alertRef} role="alert" tabIndex={-1} className="cv-callout mt-4" data-state="error">
+            <p>{localError || error} {selectedFile && localError?.includes('.cvault') && <WorkbenchImport />}</p>
+            {localError && selectedFile && (
+              <button type="button" className="cv-btn mt-2" onClick={() => setLocalError(null)}>
+                Keep previous selection
+              </button>
+            )}
+          </div>
+        ) : null}
+        <aside className="studio-selection" ref={selection}>
           <h3 className="text-sm font-semibold text-slate-800">Selected file</h3>
           {selectedFile ? (
             <div className="mt-2 space-y-1 text-sm text-slate-700" role="status">
               <p className="break-all font-semibold text-slate-950">{selectedFile.name}</p>
-              <p>Size: {(selectedFile.size / 1024).toFixed(1)} KiB</p>
+              <p>Size: {selectedFile.size < 1024 ? `${selectedFile.size} bytes` : `${(selectedFile.size / 1024).toFixed(1)} KiB`}</p>
               <p>Format: {fileFormat?.toUpperCase()}</p>
               {fileFormat === 'smi' && (
                 <p className="cv-callout">Load File sends the first word on the first non-empty line online. Only continue if you can share this structure.</p>
@@ -133,20 +161,21 @@ export function UploadMode({ onLoadFile, loading, error }: Props) {
             <button
               type="button"
               onClick={loadFile}
-              disabled={!selectedFile || loading}
+              disabled={!selectedFile || busy || !!localError}
               className="cv-btn cv-primary"
             >
-              {loading ? 'Loading' : 'Load File'}
+              {busy ? 'Loading' : 'Load File'}
             </button>
             <button
               type="button"
               onClick={() => {
                 setSelectedFile(null);
                 setLocalError(null);
+                onSelectionChange();
                 if (inputRef.current) inputRef.current.value = '';
               }}
               className="cv-btn"
-              disabled={!selectedFile || loading}
+              disabled={!selectedFile || busy}
             >
               Clear File
             </button>
@@ -154,9 +183,6 @@ export function UploadMode({ onLoadFile, loading, error }: Props) {
         </aside>
       </div>
 
-      {localError || error ? (
-        <p role="alert" className="cv-callout mt-4" data-state="error">{localError || error}</p>
-      ) : null}
     </section>
   );
 }

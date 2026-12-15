@@ -134,4 +134,46 @@ test('a structure download offers a local Workbench import without transferring 
   await input.setInputFiles({ name: 'backup.cvault', mimeType: 'application/octet-stream', buffer: Buffer.from('local fixture') });
   await expect(page.getByRole('alert').filter({ hasText: /backup belongs in Workbench/ })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Load File' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Keep previous selection' }).click();
+  await expect(page.getByText('water.mol', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Load File' })).toBeEnabled();
+});
+
+test('invalid replacements leave the loaded structure available on a narrow screen', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto('/molecule/?mode=upload', { waitUntil: 'networkidle' });
+  const input = page.locator('input[aria-label="Structure file"]');
+  const load = page.getByRole('button', { name: 'Load File', exact: true });
+  const original = Buffer.from('3\nWater\nO 0 0 0\nH 0 0.757 0.586\nH 0 -0.757 0.586\n');
+  await input.setInputFiles({ name: 'water.xyz', mimeType: 'text/plain', buffer: original });
+  await page.getByRole('button', { name: 'Draw', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Upload', exact: true }).first().click();
+  await expect(load).toBeEnabled();
+  await load.click();
+  const source = page.getByRole('region', { name: 'Molecular structure', exact: true });
+  await expect(source).toContainText('Imported water.xyz');
+  await input.setInputFiles({ name: 'broken.sdf', mimeType: 'text/plain', buffer: Buffer.from('No structural data') });
+  await load.click();
+  const alert = page.getByRole('alert').filter({ hasText: /Could not read the SDF structure/ });
+  await expect(alert).toBeInViewport({ ratio: 1 });
+  await expect(alert).toBeFocused();
+  await expect(source).toContainText('Imported water.xyz');
+  const [download] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('Control+s')]);
+  expect(download.suggestedFilename()).toBe('water.xyz');
+  expect(await readFile(await download.path())).toEqual(original);
+  await expect(page.getByRole('status').filter({ hasText: /XYZ download requested/ })).toBeInViewport();
+  const longName = 'water_' + 'A'.repeat(90) + '.xyz';
+  await input.setInputFiles({ name: longName, mimeType: 'text/plain', buffer: original });
+  await expect(alert).toHaveCount(0);
+  await load.click();
+  await expect(source).toContainText('Imported ' + longName);
+  await expect(page.getByText(/XYZ download requested/)).toHaveCount(0);
+  const panel = page.getByRole('region', { name: 'Export actions' });
+  const fits = await panel.evaluate((element) => element.scrollWidth <= element.clientWidth);
+  expect(fits).toBe(true);
+  const [second] = await Promise.all([
+    page.waitForEvent('download'),
+    panel.getByRole('button', { name: 'XYZ', exact: true }).click()
+  ]);
+  expect(await readFile(await second.path())).toEqual(original);
 });

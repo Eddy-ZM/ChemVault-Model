@@ -1,6 +1,6 @@
 'use client';
 
-import { ReactNode } from 'react';
+import { ReactNode, useEffect, useRef } from 'react';
 import { WorkbenchImport } from './DataProcessingNotice';
 
 type ExportAvailability = {
@@ -23,6 +23,7 @@ const NAME_SOURCES: Array<{ value: ExportNameSource; label: string }> = [
 
 type Props = {
   available: ExportAvailability;
+  notice: string | null;
   customName: string;
   namePreview: string;
   nameSource: ExportNameSource;
@@ -36,6 +37,7 @@ type Props = {
 
 export function ExportPanel({
   available,
+  notice,
   customName,
   namePreview,
   nameSource,
@@ -46,6 +48,11 @@ export function ExportPanel({
   onExportPng,
   onNameSourceChange
 }: Props) {
+  const receipt = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (notice) receipt.current?.scrollIntoView({ block: 'nearest' });
+  }, [notice]);
+
   return (
     <section className="studio-export" aria-label="Export actions">
       <div>
@@ -76,11 +83,12 @@ export function ExportPanel({
       </div>
       <div>
         <p>
-          {available.transfer === 'structure' && <>Download {available.structure?.toUpperCase()} for coordinates and bonds. <WorkbenchImport /> and select the saved file. Nothing transfers automatically. </>}
+          {available.transfer === 'structure' && <>Download {available.structure?.toUpperCase()} for coordinates and bonds. <WorkbenchImport /> and choose the file from Downloads. Keep notes and measurements in a .cvault backup. </>}
           {available.transfer === 'large' && 'This file exceeds the 2 MiB Workbench limit. Choose a smaller V2000 MOL or SDF. '}
           {available.transfer === 'other' && 'The file keeps its format. Workbench accepts V2000 MOL or SDF up to 2 MiB. '}
-          {!available.transfer && 'Download before leaving. '}
+          {!available.transfer && 'Load coordinates for Structure and a visible model for PNG. '}
           {available.smiles && 'SMILES exports the editor text, which may differ from the viewer.'}
+          {!available.smiles && 'Enter SMILES to export text.'}
         </p>
         <div className="studio-export-actions">
           <ExportButton disabled={!available.smiles || loadingExport} onClick={onExportSmiles}>SMILES</ExportButton>
@@ -90,6 +98,7 @@ export function ExportPanel({
           <ExportButton disabled={!available.image || loadingExport} onClick={onExportPng}>PNG</ExportButton>
         </div>
       </div>
+      {notice && <p ref={receipt} className="studio-export-notice" role="status">{notice}</p>}
     </section>
   );
 }

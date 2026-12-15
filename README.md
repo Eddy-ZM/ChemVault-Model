@@ -19,7 +19,8 @@ https://model.chemvault.science/molecule/
 
 Main website capabilities:
 
-- Search compounds by name, synonym, close spelling, SMILES-like input, or PubChem CID.
+- Search compounds by English name, supported Chinese name, synonym or PubChem CID. Type to see suggestions on this device, then select one or press Enter to load from PubChem. A spelling suggestion or ambiguous name requires confirmation.
+- Open [caffeine by public CID](https://model.chemvault.science/molecule/?mode=search&cid=2519) and choose **Edit SMILES**. The draft stays local until **Load SMILES** requests new coordinates and properties. Download the edited result from Export.
 - Load common example molecules such as water, ethanol, benzene, caffeine, aspirin, paracetamol, ibuprofen, and glucose.
 - Enter or paste SMILES and generate a 3D structure for inspection.
 - Draw basic 2D molecular structures, choose elements from a periodic table, and generate molecule input from the sketch.

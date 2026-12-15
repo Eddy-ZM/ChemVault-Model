@@ -35,7 +35,7 @@ export type MoleculeGenerationResponse = {
   method: string;
 };
 
-export type MoleculeSearchResult = MoleculeApiPayload;
+export type MoleculeSearchResult = MoleculeApiPayload & { requiresSelection?: boolean };
 
 export type PdbRecord = {
   pdbId: string;

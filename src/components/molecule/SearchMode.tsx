@@ -1,20 +1,25 @@
 'use client';
 
 import { FormEvent, useState } from 'react';
+import { suggestCompounds } from '@/lib/chem/compoundNames';
 
 const EXAMPLES = ['Water', 'Ethanol', 'Benzene', 'Caffeine', 'Aspirin', 'Paracetamol', 'Ibuprofen', 'Glucose'];
 
 type Props = {
+  query: string;
+  setQuery: (query: string) => void;
   onSearch: (query: string) => Promise<void>;
   loading?: boolean;
   error?: string | null;
 };
 
-export function SearchMode({ onSearch, loading, error }: Props) {
-  const [query, setQuery] = useState('');
+export function SearchMode({ query, setQuery, onSearch, loading, error }: Props) {
+  const [showMatches, setShowMatches] = useState(false);
+  const suggestions = showMatches || error ? suggestCompounds(query) : [];
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    setShowMatches(false);
     await onSearch(query);
   };
 
@@ -23,7 +28,7 @@ export function SearchMode({ onSearch, loading, error }: Props) {
       <div className="max-w-3xl">
         <h2 className="studio-input-title">Search PubChem</h2>
         <p className="mt-2 text-sm leading-6 text-slate-600">
-          Search by compound name, synonym or CID. If several compounds match, check the name and CID before loading.
+          Enter an English or common Chinese name, synonym or CID. Check the compound before editing its SMILES.
         </p>
       </div>
 
@@ -32,9 +37,18 @@ export function SearchMode({ onSearch, loading, error }: Props) {
         <input
           id="compound-search"
           value={query}
-          onChange={(event) => setQuery(event.target.value)}
+          onChange={(event) => {
+            setQuery(event.target.value);
+            setShowMatches(true);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' && !event.nativeEvent.isComposing) setShowMatches(false);
+          }}
+          autoComplete="off"
+          spellCheck={false}
+          autoCapitalize="off"
           className="cv-field"
-          placeholder="Caffeine or 2519"
+          placeholder="Caffeine, 咖啡因 or 2519"
         />
         <button
           type="submit"
@@ -47,6 +61,27 @@ export function SearchMode({ onSearch, loading, error }: Props) {
 
       {error ? <p role="alert" className="cv-callout mt-3" data-state="error">{error}</p> : null}
 
+      {suggestions.length > 0 && (
+        <div className="studio-suggestions" role="group" aria-label="Matching compounds">
+          <p>Local matches · choose one to load from PubChem</p>
+          {suggestions.map(compound => (
+            <button
+              key={compound.cid}
+              type="button"
+              disabled={loading}
+              onClick={() => {
+                setShowMatches(false);
+                setQuery(compound.name);
+                void onSearch(String(compound.cid));
+              }}
+            >
+              <span>{[compound.name, compound.aliases.find(alias => /\p{Script=Han}/u.test(alias))].filter(Boolean).join(' · ')}</span>
+              <span>CID {compound.cid}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
       <div className="mt-5">
         <p className="text-sm font-semibold text-slate-700">Search examples</p>
         <div className="mt-3 flex flex-wrap gap-2">
@@ -55,8 +90,9 @@ export function SearchMode({ onSearch, loading, error }: Props) {
               key={example}
               type="button"
               onClick={() => {
-                setQuery(example.toLowerCase());
-                onSearch(example.toLowerCase());
+                setShowMatches(false);
+                setQuery(example);
+                void onSearch(example);
               }}
               disabled={loading}
               className="cv-btn"

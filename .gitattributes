@@ -1,3 +1,4 @@
 # Preserve the ChemVault Design release digest across platforms.
 /public/cv/* text=auto eol=lf
 /public/cv/*.woff2 binary
+/src/lib/chem/compound-names.json text eol=lf

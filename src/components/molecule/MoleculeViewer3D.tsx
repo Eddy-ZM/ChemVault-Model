@@ -63,7 +63,7 @@ type Props = {
   showHeader?: boolean;
 };
 
-function load3dmolScript(): Promise<void> {
+export function load3dmolScript(): Promise<void> {
   return new Promise((resolve, reject) => {
     if (typeof window === 'undefined') {
       resolve();

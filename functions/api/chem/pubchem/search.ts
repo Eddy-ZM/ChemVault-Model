@@ -32,7 +32,7 @@ export async function onRequestGet({ request, env }: CloudflarePagesContext) {
     return jsonResponse(
       {
         query,
-        needsSelection: results.length > 1,
+        needsSelection: results.length > 1 || Boolean(result.requiresSelection),
         result: serializeResult(result),
         results: results.map(serializeResult),
         name: result.name ?? (result.cid ? `CID ${result.cid}` : 'Unknown'),

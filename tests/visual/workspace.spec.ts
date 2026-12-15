@@ -32,6 +32,30 @@ for (const route of [
   });
 }
 
+test('local compound suggestions preserve the query without sending it or untrusted link text', async ({ page }) => {
+  const requests: Request[] = [];
+  page.on('request', request => {
+    if (new URL(request.url()).pathname.startsWith('/api/chem/')) requests.push(request);
+  });
+  await page.setViewportSize({ width: 320, height: 860 });
+  await page.goto('/molecule/?mode=search&cid=CCO&q=ignored&smiles=ignored', { waitUntil: 'networkidle' });
+  await expect(page.getByRole('alert').filter({ hasText: /Invalid compound link/ })).toBeVisible();
+  const input = page.locator('#compound-search');
+  await expect(input).toHaveValue('');
+  await input.fill('咖啡因');
+  const suggestions = page.getByRole('group', { name: 'Matching compounds' });
+  await expect(suggestions.getByRole('button', { name: /Caffeine.*2519/ })).toBeVisible();
+  await input.fill('二甲苯');
+  for (const id of ['7237', '7809', '7929']) await expect(suggestions).toContainText('CID ' + id);
+  await input.press('Escape');
+  await expect(suggestions).toHaveCount(0);
+  await page.getByRole('button', { name: 'SMILES', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect(input).toHaveValue('二甲苯');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+  expect(requests).toEqual([]);
+});
+
 test('loaded molecule and structure details', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));

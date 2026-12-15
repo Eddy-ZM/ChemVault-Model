@@ -7,7 +7,9 @@ import { downloadText, fileNameForFormat, safeFileBaseName } from '@/lib/chem/fi
 import { createBrandedPngDataUrl } from '@/lib/chem/exportBranding';
 import { emptyProperties } from '@/lib/chem/moleculeUtils';
 import { normalizeSmiles } from '@/lib/chem/smiles';
-import { checkUploadCoordinates, MoleculeViewerHandle } from '@/components/molecule/MoleculeViewer3D';
+import { isCompoundRecord, linkedCompound, matchingCids, normalizeCompoundQuery } from '@/lib/chem/compoundNames';
+import { fetchWithTimeout } from '@/lib/chem/http';
+import { checkUploadCoordinates, load3dmolScript, MoleculeViewerHandle } from '@/components/molecule/MoleculeViewer3D';
 import { MOLECULE_MODES, MoleculeMode, MoleculeModeTabs } from '@/components/molecule/MoleculeModeTabs';
 import { SearchMode } from '@/components/molecule/SearchMode';
 import { SmilesMode } from '@/components/molecule/SmilesMode';
@@ -43,6 +45,7 @@ type CurrentMolecule = {
   structureFormat?: StructureFormat | null;
   pdbId?: string | null;
   fileName?: string | null;
+  method?: string;
 };
 
 type StructureState = {
@@ -66,7 +69,9 @@ export function MoleculeStudio() {
   const output = useRef<HTMLElement>(null);
   const propertyCache = useRef(new Map<string, MoleculeProperties>());
   const searchResultCache = useRef(new Map<string, SearchCacheEntry>());
-  const structureCache = useRef(new Map<string, string>());
+  const structureCache = useRef(new Map<string, { data: string; method: string }>());
+  const openedLink = useRef(false);
+  const [searchQuery, setSearchQuery] = useState('');
 
   const [activeMode, setActiveMode] = useState<MoleculeMode>('search');
   const [smiles, setSmiles] = useState(INITIAL_SMILES);
@@ -237,8 +242,6 @@ export function MoleculeStudio() {
 
       clearModeError(modeForError);
       setLoading3D(true);
-      setSmiles(nextSmiles);
-      pushSmilesHistory(nextSmiles);
 
       try {
         const generationPromise = fetch('/api/chem/generate-3d', {
@@ -255,6 +258,9 @@ export function MoleculeStudio() {
         const propertiesPromise = loadProperties(nextSmiles);
         const [payload, nextProperties] = await Promise.all([generationPromise, propertiesPromise]);
 
+        await validateOnlineModel(payload.data, payload.cid);
+        setSmiles(nextSmiles);
+        pushSmilesHistory(nextSmiles);
         syncViewer(payload.data, 'sdf');
         setProperties(nextProperties ?? emptyProperties());
         setCurrentMolecule({
@@ -263,6 +269,7 @@ export function MoleculeStudio() {
           name: metadata.name || (source === 'draw' ? 'Drawn molecule' : source === 'upload' ? 'Imported SMILES' : 'SMILES molecule'),
           smiles: nextSmiles,
           cid: metadata.cid ?? payload.cid ?? null,
+          method: payload.method,
           formula: nextProperties?.formula ?? metadata.formula ?? null,
           molecularWeight: nextProperties?.molecularWeight ?? metadata.molecularWeight ?? null,
           structureData: payload.data,
@@ -270,7 +277,7 @@ export function MoleculeStudio() {
           pdbId: null
         });
         setPdbMeta(undefined);
-        toast(`3D model loaded (${payload.method})`, 'success');
+        toast(`Structure loaded (${payload.method})`, 'success');
         void trackProductEvent('structure_generation_completed', {
           source,
           status: 'completed',
@@ -296,13 +303,16 @@ export function MoleculeStudio() {
     const cached = structureCache.current.get(cid);
     if (cached) return cached;
 
-    const structureResp = await fetch(`/api/chem/pubchem/structure?cid=${encodeURIComponent(cid)}&format=sdf3d`);
-    const structurePayload = await readApiResponse<{ error?: string; data?: string }>(structureResp, 'PubChem structure fetch failed');
-    if (!structureResp.ok || !structurePayload.data) {
-      throw new Error(apiErrorMessage(structurePayload.error, 'PubChem structure fetch failed'));
+    const structureResp = await fetchWithTimeout(`/api/chem/pubchem/structure?cid=${encodeURIComponent(cid)}&format=sdf3d`, { timeoutMs: 25000 });
+    const payload = await readApiResponse<{ error?: string; cid?: string; data?: string; method?: string }>(structureResp, 'PubChem structure fetch failed');
+    if (!structureResp.ok || !payload.data) {
+      throw new Error(apiErrorMessage(payload.error, 'PubChem structure fetch failed. Try again.'));
     }
-    structureCache.current.set(cid, structurePayload.data);
-    return structurePayload.data;
+    if (payload.cid !== cid) throw new Error('The returned CID did not match the selected compound. Please retry.');
+    await validateOnlineModel(payload.data, cid);
+    const structure = { data: payload.data, method: payload.method || 'PubChem SDF' };
+    structureCache.current.set(cid, structure);
+    return structure;
   }, []);
 
   const loadSearchResult = useCallback(
@@ -312,14 +322,15 @@ export function MoleculeStudio() {
         throw new Error('PubChem did not return a SMILES string for this query.');
       }
 
-      setSmiles(nextSmiles);
-      pushSmilesHistory(nextSmiles);
+      if (smiles.trim() && smiles !== currentMolecule.smiles && nextSmiles !== smiles &&
+          !window.confirm('Replace your edited SMILES with this compound? Cancel to keep the draft.')) return;
       const record: CurrentMolecule = {
         source: 'search',
         name: result.name || result.matchedName || fallbackName,
         smiles: nextSmiles,
         inchi: result.inchi ?? null,
         inchikey: result.inchikey ?? null,
+        iupacName: result.iupacName,
         formula: result.formula ?? null,
         molecularWeight: result.molecularWeight ?? null,
         cid: result.cid ?? null,
@@ -328,28 +339,32 @@ export function MoleculeStudio() {
       };
 
       if (result.cid) {
-        const [nextProperties, structureData] = await Promise.all([loadProperties(nextSmiles), fetchStructureForCid(result.cid)]);
-        syncViewer(structureData, 'sdf');
+        const [nextProperties, model] = await Promise.all([loadProperties(nextSmiles), fetchStructureForCid(result.cid)]);
+        // Commit the editor, active identity and exports together only after
+        // verifying the CID and parsing the coordinates of the new model.
+        setSmiles(nextSmiles);
+        pushSmilesHistory(nextSmiles);
+        syncViewer(model.data, 'sdf');
         setProperties(nextProperties ?? emptyProperties());
         setCurrentMolecule({
           ...record,
           formula: record.formula ?? nextProperties?.formula ?? null,
           molecularWeight: record.molecularWeight ?? nextProperties?.molecularWeight ?? null,
-          structureData
+          method: model.method,
+          structureData: model.data
         });
         setPdbMeta(undefined);
-        toast('PubChem result loaded.', 'success');
       } else {
         await generate3DFromSmiles(nextSmiles, 'search', record, 'search');
       }
     },
-    [fetchStructureForCid, generate3DFromSmiles, loadProperties, pushSmilesHistory, syncViewer, toast]
+    [currentMolecule.smiles, fetchStructureForCid, generate3DFromSmiles, loadProperties, pushSmilesHistory, smiles, syncViewer]
   );
 
   const loadByQuery = useCallback(
     async (query: string) => {
       const operationStartedAt = performance.now();
-      const trimmed = query.trim();
+      const trimmed = normalizeCompoundQuery(query);
       if (!trimmed) {
         const message = 'Enter a molecule name, synonym, fuzzy spelling, or PubChem CID.';
         setModeError('search', message);
@@ -359,17 +374,21 @@ export function MoleculeStudio() {
       clearModeError('search');
       setLoadingSearch(true);
       try {
-        const cacheKey = searchCacheKey(trimmed);
+        const matching = matchingCids(trimmed);
+        const cacheKey = matching.length === 1 ? matching[0] : trimmed;
         let cached = searchResultCache.current.get(cacheKey);
         const cacheHit = Boolean(cached);
         if (!cached) {
-          const response = await fetch(`/api/chem/pubchem/search?query=${encodeURIComponent(trimmed)}&limit=8`);
+          const response = await fetchWithTimeout(`/api/chem/pubchem/search?query=${encodeURIComponent(cacheKey)}&limit=8`, { timeoutMs: 20000 });
           const payload = await readApiResponse<SearchCandidate & {
             error?: string;
             result?: SearchCandidate;
             results?: SearchCandidate[];
             needsSelection?: boolean;
           }>(response, 'Search failed');
+          if (response.status === 404) {
+            throw new Error('No match found. Check the spelling, try an English name or enter a PubChem CID.');
+          }
           if (!response.ok) {
             throw new Error(apiErrorMessage(payload.error, 'Search failed'));
           }
@@ -377,6 +396,9 @@ export function MoleculeStudio() {
           const candidates = (payload.results?.length ? payload.results : payload.result ? [payload.result] : [payload]).filter(
             (candidate) => candidate && (candidate.smiles || candidate.canonicalSmiles || candidate.cid)
           );
+          if (/^\d+$/.test(cacheKey) && (candidates.length !== 1 || candidates[0].cid !== cacheKey)) {
+            throw new Error('The result did not match the requested CID. Your current model has not changed.');
+          }
           cached = {
             candidates,
             needsSelection: Boolean(payload.needsSelection)
@@ -685,13 +707,21 @@ export function MoleculeStudio() {
   }, [background, effectiveRepresentation, showAtomLabels, showHydrogens, structure.data, structure.format]);
 
   useEffect(() => {
+    if (openedLink.current) return;
+    openedLink.current = true;
     const params = new URLSearchParams(window.location.search);
     const mode = MOLECULE_MODES.find(({ id }) => id === params.get('mode'));
     if (mode) setActiveMode(mode.id);
-    if (params.get('workflow') === 'quantum') {
+    const cid = linkedCompound(params);
+    if (cid) {
+      setSearchQuery(cid);
+      void loadByQuery(cid);
+    } else if (mode?.id === 'search' && params.has('cid')) {
+      setModeError('search', 'Invalid compound link. Enter a compound name or a single PubChem CID to continue.');
+    } else if (params.get('workflow') === 'quantum') {
       setDetailsOpen(true);
     }
-  }, []);
+  }, [loadByQuery, setModeError]);
 
   useEffect(() => {
     if (!allowCartoonRepresentation && representation === 'cartoon') {
@@ -708,9 +738,12 @@ export function MoleculeStudio() {
   const sourceLabel = useMemo(() => {
     if (currentMolecule.source === 'pdb') return currentMolecule.pdbId ? `Loaded PDB ${currentMolecule.pdbId}` : 'Protein structure workflow';
     if (currentMolecule.source === 'upload') return currentMolecule.fileName ? `Imported ${currentMolecule.fileName}` : 'Uploaded structure workflow';
+    if (currentMolecule.cid) {
+      return [currentMolecule.name, 'PubChem CID ' + currentMolecule.cid, currentMolecule.method].filter(Boolean).join(' · ');
+    }
     if (currentMolecule.smiles) return `Current SMILES: ${currentMolecule.smiles}`;
     return 'No structure loaded.';
-  }, [currentMolecule.fileName, currentMolecule.pdbId, currentMolecule.smiles, currentMolecule.source]);
+  }, [currentMolecule]);
 
   const exportAvailability = useMemo(
     () => ({
@@ -740,7 +773,7 @@ export function MoleculeStudio() {
 
   return (
     <div className="studio-workspace">
-      <main id="main">
+      <main id="main" inert={loadingSearch || loading3D}>
         <div className="studio-toolstrip">
           <h1 className="sr-only">Molecule Studio workspace</h1>
           <MoleculeModeTabs activeMode={activeMode} onChange={setActiveMode} />
@@ -749,7 +782,18 @@ export function MoleculeStudio() {
 
         <div className="studio-panes" data-mode={activeMode}>
           <div className="studio-input" id="structure-input">
-            {activeMode === 'search' ? <SearchMode onSearch={loadByQuery} loading={loadingSearch} error={modeErrors.search} /> : null}
+            {activeMode === 'search' ? (
+              <SearchMode
+                query={searchQuery}
+                setQuery={value => {
+                  setSearchQuery(value);
+                  clearModeError('search');
+                }}
+                onSearch={loadByQuery}
+                loading={loadingSearch}
+                error={modeErrors.search}
+              />
+            ) : null}
             {activeMode === 'smiles' ? (
               <SmilesMode
                 value={smiles}
@@ -782,7 +826,22 @@ export function MoleculeStudio() {
 
           <section ref={output} className="studio-output" aria-labelledby="viewer-title">
             <div className="studio-output-heading">
-              <h2 id="viewer-title">3D viewer</h2>
+              <h2 id="viewer-title">{currentMolecule.method?.includes('2D') ? '2D viewer' : '3D viewer'}</h2>
+              {currentMolecule.smiles && activeMode !== 'smiles' && (
+                <button
+                  type="button"
+                  className="cv-btn cv-primary"
+                  onClick={() => {
+                    setActiveMode('smiles');
+                    requestAnimationFrame(() => {
+                      document.getElementById('smiles-entry')?.focus({ preventScroll: true });
+                      document.getElementById('structure-input')?.scrollIntoView({ block: 'nearest' });
+                    });
+                  }}
+                >
+                  {smiles === currentMolecule.smiles ? 'Edit SMILES' : 'Resume SMILES draft'}
+                </button>
+              )}
               <button type="button" onClick={() => setDetailsOpen(true)} className="cv-btn" aria-haspopup="dialog">
                 Structure Details
               </button>
@@ -900,7 +959,6 @@ export function MoleculeStudio() {
                           {candidate.cid ? <span className="rounded-md bg-slate-100 px-2 py-1">CID {candidate.cid}</span> : null}
                           {candidate.formula ? <span className="rounded-md bg-slate-100 px-2 py-1">{candidate.formula}</span> : null}
                           {candidate.molecularWeight ? <span className="rounded-md bg-slate-100 px-2 py-1">{candidate.molecularWeight.toFixed(2)} g/mol</span> : null}
-                          {candidate.matchScore ? <span className="rounded-md bg-slate-100 px-2 py-1">{Math.round(candidate.matchScore * 100)}% match</span> : null}
                         </div>
                       </div>
                       <span className="rounded-xl bg-slate-950 px-3 py-2 text-sm font-semibold text-white group-hover:bg-sky-700">
@@ -981,8 +1039,11 @@ function apiErrorMessage(value: string | undefined, fallbackMessage: string) {
   return message;
 }
 
-function searchCacheKey(value: string) {
-  return value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+async function validateOnlineModel(data: string, expectedCid?: string | null) {
+  if (!data?.trim()) throw new Error('No coordinates were returned. Your model is unchanged.');
+  if (expectedCid && !isCompoundRecord(data, expectedCid)) throw new Error('The coordinates could not be verified for this CID. Your model is unchanged.');
+  await load3dmolScript();
+  checkUploadCoordinates(data, 'sdf');
 }
 
 function matchTypeLabel(type: SearchCandidate['matchType']) {

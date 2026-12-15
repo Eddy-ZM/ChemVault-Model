@@ -1,6 +1,7 @@
 import { MoleculeSearchResult } from './types';
 import { normalizeSmiles } from './smiles';
 import { fetchWithTimeout } from './http';
+import { isCompoundRecord, matchingCids, normalizeCompoundQuery } from './compoundNames';
 
 const PUBCHEM = 'https://pubchem.ncbi.nlm.nih.gov/rest/pug';
 
@@ -62,6 +63,7 @@ const PUBCHEM_RETRY_DELAYS_MS = [250, 750];
 
 const searchCache = new Map<string, MoleculeSearchResult[]>();
 const cidCache = new Map<string, string | null>();
+const nameCache = new Map<string, string[]>();
 const propertiesCache = new Map<string, Record<string, number | string | null>>();
 
 export type PubChemStructureResult = {
@@ -69,21 +71,21 @@ export type PubChemStructureResult = {
   source: '3d' | '2d';
 };
 
+class PubChemError extends Error {
+  constructor(readonly status: number) {
+    super('PubChem lookup failed (HTTP ' + status + '). Try again or check the compound name and CID.');
+  }
+}
+
 async function fetchJson<T>(url: string): Promise<T> {
   const response = await fetchPubChem(url);
-  if (!response.ok) {
-    const message = await response.text();
-    throw new Error(`${response.status} ${response.statusText}: ${message.slice(0, 200)}`);
-  }
+  if (!response.ok) throw new PubChemError(response.status);
   return response.json();
 }
 
 async function fetchText(url: string): Promise<string> {
   const response = await fetchPubChem(url);
-  if (!response.ok) {
-    const message = await response.text();
-    throw new Error(`${response.status} ${response.statusText}: ${message.slice(0, 200)}`);
-  }
+  if (!response.ok) throw new PubChemError(response.status);
   return response.text();
 }
 
@@ -107,14 +109,21 @@ function delay(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function getCidFromName(name: string): Promise<string | null> {
-  const cacheKey = `name:${normalizeSearchQuery(name).toLowerCase()}`;
-  if (cidCache.has(cacheKey)) return cidCache.get(cacheKey) ?? null;
+async function getCidsFromName(name: string): Promise<string[]> {
+  const cached = nameCache.get(name);
+  if (cached) return cached;
 
-  const res = await fetchJson<{ IdentifierList?: { CID?: number[] } }>(`${PUBCHEM}/compound/name/${encodeURIComponent(name)}/cids/JSON`);
-  const cid = res.IdentifierList?.CID?.[0]?.toString() ?? null;
-  remember(cidCache, cacheKey, cid, CID_CACHE_LIMIT);
-  return cid;
+  try {
+    const url = `${PUBCHEM}/compound/name/${encodeURIComponent(name)}/cids/JSON`;
+    const res = await fetchJson<{ IdentifierList?: { CID?: number[] } }>(url);
+    if (!Array.isArray(res.IdentifierList?.CID)) throw new Error('PubChem returned an incomplete name lookup. Try again.');
+    const cids = [...new Set(res.IdentifierList.CID.filter(cid => Number.isSafeInteger(cid) && cid > 0).map(String))];
+    remember(nameCache, name, cids, CID_CACHE_LIMIT);
+    return cids;
+  } catch (error) {
+    if (error instanceof PubChemError && [400, 404].includes(error.status)) return [];
+    throw error;
+  }
 }
 
 async function getAutocompleteTerms(query: string, limit: number): Promise<string[]> {
@@ -139,12 +148,6 @@ async function getCidFromSmiles(smiles: string): Promise<string | null> {
 
 export async function getCidBySmiles(smiles: string): Promise<string | null> {
   return getCidFromSmiles(smiles);
-}
-
-async function resolveCid(query: string): Promise<string | null> {
-  const nameAsCid = await getCidFromName(query).catch(() => null);
-  if (nameAsCid) return nameAsCid;
-  return getCidFromSmiles(query).catch(() => null);
 }
 
 type PubChemNamespace = 'cid' | 'smiles' | 'name' | 'inchikey';
@@ -183,9 +186,9 @@ async function fetchPropertiesBatch(cids: string[]): Promise<Map<string, Record<
   const path = `${PUBCHEM}/compound/cid/${cidPath}/property/${properties}/JSON`;
   const data = await fetchJson<{ PropertyTable?: { Properties?: Array<Record<string, number | string | null>> } }>(path);
 
-  for (const [index, props] of (data.PropertyTable?.Properties ?? []).entries()) {
-    const cid = typeof props.CID === 'number' || typeof props.CID === 'string' ? String(props.CID) : missing[index] ?? '';
-    if (!cid) continue;
+  for (const props of data.PropertyTable?.Properties ?? []) {
+    const cid = String(props.CID);
+    if (!missing.includes(cid)) throw new Error('PubChem returned an unexpected CID. Check the identifier and retry.');
     remember(propertiesCache, `cid:${cid}`, props, PROPERTIES_CACHE_LIMIT);
     results.set(cid, props);
   }
@@ -195,9 +198,9 @@ async function fetchPropertiesBatch(cids: string[]): Promise<Map<string, Record<
 
 function getSmiles(props: Record<string, unknown>) {
   if (typeof props.SMILES === 'string') return props.SMILES;
+  if (typeof props.IsomericSMILES === 'string') return props.IsomericSMILES;
   if (typeof props.ConnectivitySMILES === 'string') return props.ConnectivitySMILES;
   if (typeof props.CanonicalSMILES === 'string') return props.CanonicalSMILES;
-  if (typeof props.IsomericSMILES === 'string') return props.IsomericSMILES;
   return undefined;
 }
 
@@ -237,106 +240,76 @@ function toSearchResult(
 }
 
 export async function getCompoundByNameOrIdentifier(query: string): Promise<MoleculeSearchResult | null> {
-  const normalized = query.trim();
-  if (!normalized) return null;
-
-  const isCid = /^\d+$/.test(normalized);
-  const isInchiKey = /^[A-Z]{14}-[A-Z]{10}-[A-Z]$/i.test(normalized);
-
-  if (isInchiKey) {
-    const props = await fetchProperties(normalized.toUpperCase(), 'inchikey').catch(() => ({}));
-    const result = toSearchResult(normalized, props, null, { matchType: 'inchikey', matchScore: 1 });
-    return result ? { ...result, inchikey: normalized.toUpperCase() } : null;
-  }
-
-  const cid = isCid ? normalized : await resolveCid(normalized);
-  if (cid) {
-    const props = await fetchProperties(cid, 'cid');
-    return toSearchResult(normalized, props, cid, { matchType: isCid ? 'cid' : 'exact-name', matchScore: isCid ? 1 : 0.96, matchedName: isCid ? `CID ${cid}` : normalized });
-  }
-
-  const propsByName = await fetchProperties(normalized, 'name').catch(() => ({}));
-  return toSearchResult(normalized, propsByName, null, { matchType: 'exact-name', matchScore: 0.9, matchedName: normalized });
+  const results = await searchCompoundsByNameOrIdentifier(query, 1);
+  return results.length === 1 && !results[0].requiresSelection ? results[0] : null;
 }
 
 export async function searchCompoundsByNameOrIdentifier(query: string, limit = 8): Promise<MoleculeSearchResult[]> {
-  const normalized = normalizeSearchQuery(query);
+  const normalized = normalizeCompoundQuery(query);
   if (!normalized) return [];
-  const boundedLimit = Math.max(1, Math.min(limit, 12));
-  const cacheKey = `${normalized.toLowerCase()}::${boundedLimit}`;
+  const boundedLimit = Math.max(1, Math.min(Math.floor(limit) || 8, 12));
+  // SMILES are case-sensitive. Do not reuse an entry for e.g. C and c.
+  const cacheKey = `${normalized}::${boundedLimit}`;
   const cached = searchCache.get(cacheKey);
   if (cached) return cached;
 
-  const directResult = await getDirectSearchResult(normalized).catch(() => null);
-  if (directResult && isDirectSearchResult(normalized, directResult)) {
-    const directResults = [directResult];
-    remember(searchCache, cacheKey, directResults, SEARCH_CACHE_LIMIT);
-    return directResults;
+  let results: MoleculeSearchResult[];
+  try {
+    results = await resolveCompounds(normalized, boundedLimit);
+  } catch (error) {
+    if (error instanceof PubChemError && error.status === 404) return [];
+    throw error;
+  }
+  if (results.length) remember(searchCache, cacheKey, results, SEARCH_CACHE_LIMIT);
+  return results;
+}
+
+async function resolveCompounds(query: string, limit: number): Promise<MoleculeSearchResult[]> {
+  if (/^[A-Z]{14}-[A-Z]{10}-[A-Z]$/i.test(query)) {
+    const props = await fetchProperties(query.toUpperCase(), 'inchikey');
+    const result = toSearchResult(query, props, null, { matchType: 'inchikey', matchScore: 1 });
+    return result && result.inchikey === query.toUpperCase() ? [result] : [];
   }
 
-  const seeds = await buildCandidateSeeds(normalized, boundedLimit);
-  const resolved = await mapConcurrent(seeds, MAX_LOOKUP_CONCURRENCY, (seed) => resolveSeedToCid(seed, normalized));
+  const numeric = /^\d+$/.test(query);
+  if (numeric && !/^[1-9]\d{0,15}$/.test(query)) return [];
+  const local = matchingCids(query);
+  const cids = numeric ? [query] : local.length ? local : await getCidsFromName(query);
+  if (cids.length) {
+    const selected = cids.slice(0, limit);
+    const properties = await fetchPropertiesBatch(selected);
+    return selected.map(cid => {
+      const props = properties.get(cid);
+      if (!props || !getSmiles(props)) throw new Error('No editable structure was returned for CID ' + cid + '. Check the identifier and retry.');
+      const result = toSearchResult(query, props, cid, {
+        matchType: numeric ? 'cid' : 'exact-name',
+        matchedName: numeric ? 'CID ' + cid : query
+      });
+      if (!result || result.cid !== cid) throw new Error('The compound identifier did not match the request.');
+      return { ...result, requiresSelection: cids.length > 1 };
+    });
+  }
+
+  // No exact name. Show suggestions for confirmation even if only one
+  // survives resolution. Never silently open the first spelling variant.
+  const seeds = await buildCandidateSeeds(query, limit);
+  const resolved = await mapConcurrent(seeds, MAX_LOOKUP_CONCURRENCY, seed => resolveSeedToCid(seed, query));
   const cidSeeds = resolved.filter((item): item is CandidateSeed & { cid: string } => Boolean(item?.cid));
-  const propsByCid = await fetchPropertiesBatch(cidSeeds.map((seed) => seed.cid));
-
-  const results = directResult ? [directResult] : [];
-  const seen = new Set<string>();
-  if (directResult) {
-    seen.add(searchResultKey(directResult, normalized));
-  }
-
+  const properties = await fetchPropertiesBatch(cidSeeds.map(seed => seed.cid));
+  const results = new Map<string, MoleculeSearchResult>();
   for (const seed of cidSeeds) {
-    const result = toSearchResult(seed.value, propsByCid.get(seed.cid) ?? {}, seed.cid, {
-      matchType: seed.matchType,
-      matchScore: seed.score,
-      matchedName: seed.matchedName
+    const props = properties.get(seed.cid);
+    if (!props || !getSmiles(props) || results.has(seed.cid)) continue;
+    const result = toSearchResult(seed.value, props, seed.cid, {
+      matchType: seed.matchType, matchScore: seed.score, matchedName: seed.matchedName
     });
-    if (!result) continue;
-    const key = searchResultKey(result, seed.value);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    results.push({
-      ...result,
-      name: result.name || seed.matchedName || seed.value,
-      matchedName: seed.matchedName || seed.value,
-      matchType: result.matchType === 'cid' || result.matchType === 'inchikey' || result.matchType === 'smiles' ? result.matchType : seed.matchType,
-      matchScore: Math.max(seed.score, result.matchScore ?? 0)
-    });
-    if (results.length >= boundedLimit) break;
+    if (result) results.set(seed.cid, { ...result, requiresSelection: seed.matchType !== 'smiles' });
+    if (results.size >= limit) break;
   }
-
-  const sorted = results.sort((a, b) => (b.matchScore ?? 0) - (a.matchScore ?? 0));
-  remember(searchCache, cacheKey, sorted, SEARCH_CACHE_LIMIT);
-  return sorted;
+  return [...results.values()];
 }
 
-export function normalizeSearchQuery(value: string): string {
-  let normalized = value.normalize('NFKC').trim();
-  for (const [pattern, replacement] of greekLetterReplacements) {
-    normalized = normalized.replace(pattern, replacement);
-  }
-  return normalized
-    .replace(/^cid\s*[:#-]?\s*/i, '')
-    .replace(/\s*\([^)]*\)\s*/g, ' ')
-    .replace(/[_/|]+/g, ' ')
-    .replace(/[\u2010-\u2015\u2212]+/g, '-')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-async function getDirectSearchResult(query: string): Promise<MoleculeSearchResult | null> {
-  const isCid = /^\d+$/.test(query);
-  const isInchiKey = /^[A-Z]{14}-[A-Z]{10}-[A-Z]$/i.test(query);
-  if (isCid || isInchiKey || looksLikeSmiles(query)) {
-    return getCompoundByNameOrIdentifier(query);
-  }
-
-  const cid = await getCidFromName(query).catch(() => null);
-  if (!cid) return null;
-
-  const props = await fetchProperties(cid, 'cid');
-  return toSearchResult(query, props, cid, { matchType: 'exact-name', matchScore: 0.96, matchedName: query });
-}
+export { normalizeCompoundQuery as normalizeSearchQuery };
 
 async function buildCandidateSeeds(query: string, limit: number): Promise<CandidateSeed[]> {
   const seeds: CandidateSeed[] = [];
@@ -372,7 +345,9 @@ function searchVariants(query: string): string[] {
   const lower = query.toLowerCase();
   const compact = lower.replace(/[^a-z0-9]+/g, '');
   const dePunctuated = lower.replace(/[-,.;:]+/g, ' ').replace(/\s+/g, ' ').trim();
-  const variants = [query, lower, dePunctuated];
+  let greek = query;
+  for (const [pattern, replacement] of greekLetterReplacements) greek = greek.replace(pattern, replacement);
+  const variants = [query, lower, dePunctuated, greek];
 
   if (compact && compact !== lower) variants.push(compact);
   for (const alias of commonNameAliases.get(lower) ?? []) variants.push(alias);
@@ -383,7 +358,7 @@ function searchVariants(query: string): string[] {
 function uniqueSeeds(seeds: CandidateSeed[]): CandidateSeed[] {
   const best = new Map<string, CandidateSeed>();
   for (const seed of seeds) {
-    const key = normalizeSearchQuery(seed.value).toLowerCase();
+    const key = normalizeCompoundQuery(seed.value).toLowerCase();
     const current = best.get(key);
     if (!current || seed.score > current.score) best.set(key, seed);
   }
@@ -405,24 +380,15 @@ export async function fetchStructure(cid: string, with3d = false): Promise<PubCh
   const format = with3d ? '3d' : '2d';
   const url = `${PUBCHEM}/compound/cid/${encodeURIComponent(cid)}/SDF?record_type=${format}`;
 
-  if (!with3d) {
-    const data = await fetchText(url);
-    return { data, source: '2d' };
-  }
-
+  let data: string;
   try {
-    const data = await fetchText(url);
-    return { data, source: '3d' };
+    data = await fetchText(url);
   } catch (error) {
-    const fallbackError = error instanceof Error ? error.message : '3D structure fetch failed';
-    const fallbackUrl = `${PUBCHEM}/compound/cid/${encodeURIComponent(cid)}/SDF?record_type=2d`;
-    try {
-      const fallbackData = await fetchText(fallbackUrl);
-      return { data: fallbackData, source: '2d' };
-    } catch {
-      throw new Error(`${fallbackError}; fallback to 2D also failed`);
-    }
+    if (with3d && error instanceof PubChemError && error.status === 404) return fetchStructure(cid, false);
+    throw error;
   }
+  if (!isCompoundRecord(data, cid)) throw new Error('PubChem did not return a single structure for this CID.');
+  return { data, source: format };
 }
 
 export async function fetchStructureBySmiles(smiles: string, with3d = true): Promise<PubChemStructureResult> {
@@ -436,10 +402,12 @@ export async function fetchStructureBySmiles(smiles: string, with3d = true): Pro
 async function resolveSeedToCid(seed: CandidateSeed, originalQuery: string): Promise<(CandidateSeed & { cid: string | null }) | null> {
   const value = seed.value.trim();
   if (!value) return null;
-  if (/^\d+$/.test(value)) return { ...seed, cid: value };
-
-  const nameCid = await getCidFromName(value).catch(() => null);
-  if (nameCid) return { ...seed, cid: nameCid };
+  if (/^\d+$/.test(value)) return null;
+  if (value !== originalQuery) {
+    const ids = await getCidsFromName(value).catch(() => []);
+    if (ids.length === 1) return { ...seed, cid: ids[0] };
+    if (ids.length > 1) return null;
+  }
 
   if (seed.value === originalQuery || looksLikeSmiles(value)) {
     const smilesCid = await getCidFromSmiles(value).catch(() => null);
@@ -463,24 +431,6 @@ async function mapConcurrent<T, R>(items: T[], concurrency: number, mapper: (ite
 
   await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, worker));
   return results;
-}
-
-function searchResultKey(result: MoleculeSearchResult, fallback: string) {
-  if (result.cid) return `cid:${result.cid}`;
-  if (result.inchikey) return `inchikey:${result.inchikey}`;
-  if (result.canonicalSmiles) return `smiles:${result.canonicalSmiles}`;
-  return `name:${normalizeSearchQuery(result.name || fallback).toLowerCase()}`;
-}
-
-function isDirectSearchResult(query: string, result: MoleculeSearchResult) {
-  if (/^\d+$/.test(query)) return true;
-  if (/^[A-Z]{14}-[A-Z]{10}-[A-Z]$/i.test(query)) return true;
-  if (looksLikeSmiles(query) && result.matchType === 'smiles') return true;
-
-  const normalizedQuery = normalizeSearchQuery(query).toLowerCase();
-  const normalizedName = normalizeSearchQuery(result.name || '').toLowerCase();
-  const normalizedMatched = normalizeSearchQuery(result.matchedName || '').toLowerCase();
-  return Boolean(result.smiles && (normalizedQuery === normalizedName || normalizedQuery === normalizedMatched || (result.matchScore ?? 0) >= 0.95));
 }
 
 function looksLikeSmiles(value: string) {

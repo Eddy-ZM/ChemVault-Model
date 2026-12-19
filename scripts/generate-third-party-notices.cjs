@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const root = path.join(__dirname, '..');
-const distributedNames = new Set(['3dmol', 'electron', 'next', 'react', 'react-dom']);
+const distributedNames = new Set(['3dmol', 'electron', 'next', 'openchemlib', 'react', 'react-dom']);
 const notices = [];
 
 for (const name of [...distributedNames].sort((left, right) => left.localeCompare(right))) {

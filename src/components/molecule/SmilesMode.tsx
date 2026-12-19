@@ -1,6 +1,6 @@
 'use client';
 
-import { FormEvent, useEffect, useState } from 'react';
+import { LocalBuild, LocalBuildControls } from './LocalBuildControls';
 
 const EXAMPLES = [
   { label: 'Ethanol', value: 'CCO' },
@@ -10,6 +10,7 @@ const EXAMPLES = [
 ];
 
 type Props = {
+  local: LocalBuild;
   value: string;
   onValueChange: (value: string) => void;
   onLoad: (value: string) => Promise<void>;
@@ -19,64 +20,42 @@ type Props = {
   error?: string | null;
 };
 
-export function SmilesMode({ value, onValueChange, onLoad, onClear, onCopy, loading, error }: Props) {
-  const [draft, setDraft] = useState(value);
-
-  useEffect(() => {
-    setDraft(value);
-  }, [value]);
-
-  const updateDraft = (next: string) => {
-    setDraft(next);
-    onValueChange(next);
-  };
-
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    await onLoad(draft);
-  };
-
+export function SmilesMode({ value, onValueChange, onLoad, onClear, onCopy, loading, error, local }: Props) {
   return (
     <section className="studio-form">
       <div className="max-w-3xl">
         <h2 className="studio-input-title">Enter SMILES</h2>
         <p className="mt-2 text-sm leading-6 text-slate-600">
-          Editing stays on this device. Load SMILES sends the notation for 3D generation and property lookup.
+          Enter a structure here or use Draw to sketch it. Give it any name you like.
         </p>
       </div>
 
-      <form onSubmit={submit} className="mt-5 space-y-4">
+      <form onSubmit={event => {
+        event.preventDefault();
+        if (!loading && value.trim()) void local.onBuild(value);
+      }} className="mt-5">
         <label htmlFor="smiles-entry">SMILES notation</label>
         <textarea
           id="smiles-entry"
-          value={draft}
-          onChange={(event) => updateDraft(event.target.value)}
+          value={value}
+          onChange={(event) => onValueChange(event.target.value)}
           className="studio-smiles cv-field"
           placeholder="Paste or type a SMILES string, e.g. CCO or c1ccccc1"
           spellCheck={false}
         />
-        <div className="flex flex-wrap gap-3">
-          <button
-            type="submit"
-            disabled={loading}
-            className="cv-btn cv-primary"
-          >
-            {loading ? 'Loading' : 'Load SMILES'}
-          </button>
+        <LocalBuildControls local={local} value={value} disabled={loading} />
+        <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            onClick={() => {
-              updateDraft('');
-              onClear();
-            }}
+            onClick={onClear}
             className="cv-btn"
           >
             Clear
           </button>
           <button
             type="button"
-            onClick={() => onCopy?.(draft)}
-            disabled={!draft.trim()}
+            onClick={() => onCopy?.(value)}
+            disabled={!value.trim()}
             className="cv-btn"
           >
             Copy SMILES
@@ -93,13 +72,19 @@ export function SmilesMode({ value, onValueChange, onLoad, onClear, onCopy, load
             <button
               key={example.label}
               type="button"
-              onClick={() => updateDraft(example.value)}
+              onClick={() => onValueChange(example.value)}
               className="cv-btn"
             >
               {example.label}
             </button>
           ))}
         </div>
+      </div>
+      <div className="studio-online">
+        <p><strong>Online</strong> · Load SMILES sends the notation for 3D generation and property lookup.</p>
+        <button type="button" disabled={loading || !value.trim()} className="cv-btn" onClick={() => onLoad(value)}>
+          {loading ? 'Loading' : 'Load SMILES'}
+        </button>
       </div>
     </section>
   );

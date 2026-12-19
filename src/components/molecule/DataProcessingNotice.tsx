@@ -21,8 +21,8 @@ export function DataProcessingNotice() {
     >
       <summary>Local files and online services</summary>
       <div>
-        <p><strong>Local</strong> · Draw in 2D or open MOL, SDF, XYZ, PDB or CIF coordinates up to 8 MiB. Download your work before leaving.</p>
-        <p><strong>Online</strong> · Name and PDB ID searches, properties and 3D generation use online services. This includes SMILES from SMI, SMILES and TXT files. Only send structures you can share.</p>
+        <p><strong>Local</strong> · Use Build locally in SMILES, Draw or Upload, or open MOL, SDF, XYZ, PDB or CIF coordinates up to 8 MiB. Download your work before leaving.</p>
+        <p><strong>Online</strong> · PubChem and PDB searches, Load SMILES, Generate 3D Model and Load File for SMI, SMILES or TXT use online services. Only send structures you can share.</p>
         <p><strong>Measuring a model?</strong> Download a V2000 MOL or SDF file up to 2 MiB. Measurements need 3D coordinates. <WorkbenchImport />.</p>
       </div>
     </details>

@@ -96,6 +96,27 @@
 .studio-form .cv-field { min-width: 0; width: 100%; }
 .studio-form .cv-btn:not(.cv-primary) { font-weight: 400; }
 .studio-form .studio-smiles { display: block; min-height: 96px; margin-top: 8px; font-family: var(--cv-mono); }
+.studio-build { display: grid; gap: 8px; margin-block: 16px 12px; min-width: 0; }
+.studio-build .cv-field { width: 100%; min-width: 0; }
+.studio-build > label { font-weight: 600; font-size: var(--cv-ui); }
+.studio-build > label span { font-weight: 400; color: var(--cv-muted); }
+.studio-build > div, .studio-build > div label, .studio-create, .studio-online {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.studio-build > div { margin-top: 4px; }
+.studio-build > div label { gap: 8px; cursor: pointer; padding-block: 8px; }
+.studio-build input[type=checkbox] { height: 16px; width: 16px; accent-color: var(--cv-primary); }
+.studio-create, .studio-online { margin-top: 20px; }
+.studio-online { padding-top: 16px; border-top: var(--cv-rule); }
+.studio-build p, .studio-create p, .studio-online p { color: var(--cv-muted); font-size: var(--cv-label); line-height: 1.55; }
+.studio-create p, .studio-online p { flex: 1 1 175px; }
+.studio-draw .studio-build, .studio-draw .studio-online { margin: 0; }
+.studio-draw .studio-build > div { gap: 4px 8px; }
+.studio-draw .studio-build label { font-size: var(--cv-label); }
+.studio-pending { color: var(--cv-muted); font-size: var(--cv-label); padding: 8px; background: var(--cv-subtle); }
 .studio-import { margin-top: 20px; }
 .studio-dropzone {
   padding: 24px 16px;

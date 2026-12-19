@@ -20,18 +20,21 @@ https://model.chemvault.science/molecule/
 Main website capabilities:
 
 - Search compounds by English name, supported Chinese name, synonym or PubChem CID. Type to see suggestions on this device, then select one or press Enter to load from PubChem. A spelling suggestion or ambiguous name requires confirmation.
-- Open [caffeine by public CID](https://model.chemvault.science/molecule/?mode=search&cid=2519) and choose **Edit SMILES**. The draft stays local until **Load SMILES** requests new coordinates and properties. Download the edited result from Export.
+- Choose **Create locally** or open [SMILES](https://model.chemvault.science/molecule/?mode=smiles) to make a molecule without a database record. Enter its structure, add an optional name and choose **Build locally**. The name labels your molecule. The SMILES or drawing defines its atoms and bonds.
+- Start with [a public CID](https://model.chemvault.science/molecule/?mode=search&cid=2519) and select **Edit SMILES** or **Draw**. After an edit, choose **Build locally** again to replace the viewer and coordinate export. Generated models have no assigned public CID.
 - Load common example molecules such as water, ethanol, benzene, caffeine, aspirin, paracetamol, ibuprofen, and glucose.
-- Enter or paste SMILES and generate a 3D structure for inspection.
-- Draw basic 2D molecular structures, choose elements from a periodic table, and generate molecule input from the sketch.
-- Open MOL, SDF, XYZ, PDB and CIF coordinates locally, up to 8 MiB per file. Drawing and editing SMILES stay local until submission.
-- Loading an SMI, SMILES or TXT file sends the first token on the first nonempty line for online 3D generation and properties. PubChem searches and PDB ID lookups also need an online service.
+- Use the drawing tools to edit supported structures, attach a group or place a ring. **Apply to drawing** updates the sketch after a text edit. If the sketch cannot preserve the chemical identity, continue in SMILES.
+- Download **SDF** to keep the current model and its editable SMILES. Reopen it with **Upload** and **Load File**. Studio checks the stored SMILES against the coordinates before restoring the draft. Download your work before leaving.
+- Open MOL, SDF, XYZ, PDB and CIF coordinates locally, up to 8 MiB per file. For SMI, SMILES or TXT files, **Build locally** processes the first token of the first nonempty line on this device.
+- Online generation remains available through **Load SMILES**, **Generate 3D Model** or **Load File** for SMI, SMILES and TXT. These actions send the selected notation for 3D generation and property lookup. PubChem searches and PDB ID lookups also need an online service.
 - Load PDB structures by four-character PDB ID.
 - Inspect molecule identifiers, formula, molecular weight, exact mass, LogP, TPSA, hydrogen-bond counts, rotatable bonds, rings, formal charge, SMILES, InChI, and InChIKey.
 - View molecules in 3D with ball-and-stick, stick, sphere, line, surface, space-filling, and PDB cartoon modes where appropriate.
 - Toggle hydrogens, atom labels, background color, and viewer reset.
 - Export coordinates in their original format, the current editor text as SMILES, or the current viewer image as PNG. Download the result before leaving the page.
 - Use ChemVault account entry points for Profile, My Molecules, Settings, sign-in, and account creation.
+
+**Build locally** uses OpenChemLib on this device. Loading the worker and conformer parameters may require a connection to this site. The local generation step keeps the molecule name, structure and coordinates on the device. It accepts one SMILES of up to 4,096 characters, with at most 500 atoms and 999 bonds. 3D coordinates are estimates. Verify the geometry before use. Missing stereochemistry, separate fragments, unsupported structures or missing parameters can produce a labeled 2D diagram instead. Select **2D only** to request a diagram directly. Invalid input or cancellation preserves the previous model.
 
 The web version includes an approximate electrostatic standard for loaded 3D structures. It is labeled as an approximate browser-side model and reports estimated partial charges, dipole vector, charge separation, and related warnings.
 

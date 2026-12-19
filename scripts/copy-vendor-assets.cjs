@@ -13,3 +13,10 @@ if (!fs.existsSync(source)) {
 fs.mkdirSync(targetDir, { recursive: true });
 fs.copyFileSync(source, target);
 console.log(`Copied ${path.relative(root, source)} -> ${path.relative(root, target)}`);
+
+// Keep the conformer database on this origin. The generator never needs a CDN.
+const ocl = path.join(root, 'node_modules', 'openchemlib');
+const resourceDirectory = path.join(targetDir, 'openchemlib-' + require(path.join(ocl, 'package.json')).version);
+fs.mkdirSync(resourceDirectory, { recursive: true });
+fs.copyFileSync(path.join(ocl, 'dist', 'resources.json'), path.join(resourceDirectory, 'resources.json'));
+fs.copyFileSync(path.join(ocl, 'LICENSE'), path.join(resourceDirectory, 'LICENSE.txt'));

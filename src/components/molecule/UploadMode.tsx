@@ -9,6 +9,7 @@ export type UploadPayload = {
   format: FileFormat;
   fileName: string;
   fileSize: number;
+  local?: boolean;
 };
 
 type Props = {
@@ -74,7 +75,7 @@ export function UploadMode({ onLoadFile, onSelectionChange, loading, error }: Pr
     chooseFile(event.dataTransfer.files?.[0] ?? null);
   };
 
-  const loadFile = async () => {
+  const loadFile = async (local = false) => {
     if (busy || localError) return;
     if (!selectedFile) {
       setLocalError('Choose a structure file before loading.');
@@ -90,14 +91,14 @@ export function UploadMode({ onLoadFile, onSelectionChange, loading, error }: Pr
     } finally {
       setReading(false);
     }
-    await onLoadFile({ content, format: inferFormatFromFilename(selectedFile.name), fileName: selectedFile.name, fileSize: selectedFile.size });
+    await onLoadFile({ content, format: inferFormatFromFilename(selectedFile.name), fileName: selectedFile.name, fileSize: selectedFile.size, local });
   };
 
   return (
     <section className="studio-form">
       <div className="max-w-3xl">
         <h2 className="studio-input-title">Open a structure file</h2>
-        <p className="mt-2 text-sm leading-6 text-slate-600">MOL, SDF, XYZ, PDB and CIF coordinates open locally. SMI, SMILES and TXT send the first SMILES string online for 3D generation and properties.</p>
+        <p className="mt-2 text-sm leading-6 text-slate-600">Open coordinates on this device. For SMI, SMILES or TXT files, build locally or choose online generation.</p>
       </div>
 
       <div className="studio-import">
@@ -150,7 +151,7 @@ export function UploadMode({ onLoadFile, onSelectionChange, loading, error }: Pr
               <p>Size: {selectedFile.size < 1024 ? `${selectedFile.size} bytes` : `${(selectedFile.size / 1024).toFixed(1)} KiB`}</p>
               <p>Format: {fileFormat?.toUpperCase()}</p>
               {fileFormat === 'smi' && (
-                <p className="cv-callout">Load File sends the first word on the first non-empty line online. Only continue if you can share this structure.</p>
+                <p className="cv-callout">Build locally keeps the structure on this device. Load File sends the first SMILES string online for 3D generation and properties.</p>
               )}
             </div>
           ) : (
@@ -158,11 +159,16 @@ export function UploadMode({ onLoadFile, onSelectionChange, loading, error }: Pr
           )}
 
           <div className="mt-4 flex flex-wrap gap-2">
+            {fileFormat === 'smi' && (
+              <button type="button" className="cv-btn cv-primary" disabled={busy || !!localError} onClick={() => loadFile(true)}>
+                Build locally
+              </button>
+            )}
             <button
               type="button"
-              onClick={loadFile}
+              onClick={() => loadFile()}
               disabled={!selectedFile || busy || !!localError}
-              className="cv-btn cv-primary"
+              className={fileFormat === 'smi' ? 'cv-btn' : 'cv-btn cv-primary'}
             >
               {busy ? 'Loading' : 'Load File'}
             </button>

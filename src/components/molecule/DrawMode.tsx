@@ -1,7 +1,9 @@
 'use client';
 
-import { MouseEvent, ReactNode, useEffect, useMemo, useRef, useState } from 'react';
-import { normalizeSmiles } from '@/lib/chem/smiles';
+import { MouseEvent, ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { buildLocalStructure } from '@/lib/chem/localStructure';
+import { graphToSmiles, sketchFromRecord, sketchLabel, type AtomNode, type BondEdge, type BondOrder, type SketchState } from '@/lib/chem/sketch';
+import { LocalBuild, LocalBuildControls } from './LocalBuildControls';
 import { PeriodicElement, PeriodicTablePicker } from '@/components/molecule/PeriodicTablePicker';
 
 const VIEWBOX_WIDTH = 900;
@@ -45,11 +47,7 @@ const RING_TEMPLATES: RingTemplate[] = [
 const FUNCTIONAL_GROUPS = ['OH', 'NH2', 'COOH', 'CHO', 'NO2', 'OMe', 'Acetyl', 'Phenyl'] as const;
 
 type DrawTool = (typeof DRAW_TOOLS)[number] | 'Atom';
-type BondOrder = 1 | 2 | 3 | 'aromatic' | 'wedge' | 'dash';
 type FunctionalGroup = (typeof FUNCTIONAL_GROUPS)[number];
-type AtomNode = { id: string; x: number; y: number; element: string };
-type BondEdge = { id: string; from: string; to: string; order: BondOrder };
-type SketchState = { atoms: AtomNode[]; bonds: BondEdge[] };
 type ViewBox = { x: number; y: number; width: number; height: number };
 type Point = { x: number; y: number };
 type DragState =
@@ -57,6 +55,7 @@ type DragState =
   | { mode: 'draw'; fromAtomId: string; start: Point; current: Point; moved: boolean; order: BondOrder };
 
 type Props = {
+  local: LocalBuild;
   value: string;
   onValueChange: (value: string) => void;
   onGenerate3D: (value: string) => Promise<void>;
@@ -67,7 +66,7 @@ type Props = {
   error?: string | null;
 };
 
-export function DrawMode({ value, onValueChange, onGenerate3D, onClear, loading, error }: Props) {
+export function DrawMode({ value, onValueChange, onGenerate3D, onClear, loading, error, local }: Props) {
   const svgRef = useRef<SVGSVGElement>(null);
   const history = useRef<SketchState[]>([{ atoms: [], bonds: [] }]);
   const redoHistory = useRef<SketchState[]>([]);
@@ -84,22 +83,56 @@ export function DrawMode({ value, onValueChange, onGenerate3D, onClear, loading,
   const [pendingBondAtomId, setPendingBondAtomId] = useState<string | null>(null);
   const [atoms, setAtoms] = useState<AtomNode[]>([]);
   const [bonds, setBonds] = useState<BondEdge[]>([]);
-  const [draft, setDraft] = useState(value);
+  const initial = useRef(value);
+  const layout = useRef<AbortController | null>(null);
+  const [layingOut, setLayingOut] = useState(false);
+  const [sketchSmiles, setSketchSmiles] = useState('');
   const [viewBox, setViewBox] = useState<ViewBox>({ x: 0, y: 0, width: VIEWBOX_WIDTH, height: VIEWBOX_HEIGHT });
   const [previewBond, setPreviewBond] = useState<{ from: AtomNode; to: Point; order: BondOrder } | null>(null);
   const [sketchMessage, setSketchMessage] = useState(
     'Click empty canvas to place carbon. Drag from an atom to extend a bond. Click a bond to cycle its type.'
   );
 
-  useEffect(() => {
-    setDraft(value);
-  }, [value]);
+  // Generation always uses the visible text, including manual edits made
+  // after a drawing. Rebuild the drawing only on entry or by explicit choice.
+  const effectiveSmiles = value;
+  const loadDrawing = useCallback(async (smiles: string) => {
+    if (!smiles.trim()) return;
+    layout.current?.abort();
+    const controller = new AbortController();
+    layout.current = controller;
+    setLayingOut(true);
+    try {
+      const { sdf } = await buildLocalStructure({ smiles, name: '', dimension: '2d' }, controller.signal);
+      controller.signal.throwIfAborted();
+      const next = sketchFromRecord(sdf, VIEWBOX_WIDTH, VIEWBOX_HEIGHT, BOND_LENGTH);
+      history.current = [cloneSketch(next)];
+      redoHistory.current = [];
+      setAtoms(next.atoms);
+      setBonds(next.bonds);
+      setSketchSmiles(smiles);
+      setSelectedAtomId(null);
+      setPendingBondAtomId(null);
+      setViewBox({ x: 0, y: 0, width: VIEWBOX_WIDTH, height: VIEWBOX_HEIGHT });
+      setSketchMessage('SMILES opened in the drawing. Edit the structure and choose Build locally.');
+    } catch (error) {
+      if (!controller.signal.aborted) setSketchMessage(error instanceof Error ? error.message : 'Check the SMILES and retry.');
+    } finally {
+      if (layout.current === controller) {
+        layout.current = null;
+        setLayingOut(false);
+      }
+    }
+  }, []);
 
-  const generatedFromSketch = useMemo(() => graphToSmiles(atoms, bonds), [atoms, bonds]);
-  const effectiveSmiles = generatedFromSketch.trim() ? generatedFromSketch : normalizeSmiles(draft);
+  useEffect(() => {
+    void loadDrawing(initial.current);
+    return () => layout.current?.abort();
+  }, [loadDrawing]);
 
   const updateDraft = (next: string) => {
-    setDraft(next);
+    layout.current?.abort();
+    setSketchSmiles(next);
     onValueChange(next);
   };
 
@@ -171,12 +204,10 @@ export function DrawMode({ value, onValueChange, onGenerate3D, onClear, loading,
   };
 
   const getCanvasPoint = (event: MouseEvent<SVGSVGElement>) => {
-    const rect = svgRef.current?.getBoundingClientRect();
-    if (!rect) return { x: 0, y: 0 };
-    return {
-      x: viewBox.x + ((event.clientX - rect.left) / rect.width) * viewBox.width,
-      y: viewBox.y + ((event.clientY - rect.top) / rect.height) * viewBox.height
-    };
+    // The SVG keeps its aspect ratio and can have letterboxing at any zoom.
+    const transform = svgRef.current?.getScreenCTM();
+    if (!transform) return { x: 0, y: 0 };
+    return new DOMPoint(event.clientX, event.clientY).matrixTransform(transform.inverse());
   };
 
   const handleCanvasMouseDown = (event: MouseEvent<SVGSVGElement>) => {
@@ -341,7 +372,7 @@ export function DrawMode({ value, onValueChange, onGenerate3D, onClear, loading,
   };
 
   const changeAtomElement = (atomId: string, element: string) => {
-    const nextAtoms = atoms.map((atom) => (atom.id === atomId ? { ...atom, element } : atom));
+    const nextAtoms = atoms.map((atom) => (atom.id === atomId ? { id: atom.id, x: atom.x, y: atom.y, element } : atom));
     commitSketch({ atoms: nextAtoms, bonds }, `Atom changed to ${element}.`);
     setSelectedAtomId(atomId);
     setPendingBondAtomId(atomId);
@@ -469,7 +500,7 @@ export function DrawMode({ value, onValueChange, onGenerate3D, onClear, loading,
     const nextAtoms = [...atoms];
     const nextBonds = [...bonds];
 
-    const addFragmentAtom = (element: string, distance: number, perpendicular = 0) => {
+    const addFragmentAtom = (element: string, distance: number, perpendicular = 0): AtomNode => {
       const atom = {
         id: nextId('atom'),
         x: clamp(origin.x + Math.cos(baseAngle) * distance + Math.cos(baseAngle + Math.PI / 2) * perpendicular, 28, VIEWBOX_WIDTH - 28),
@@ -529,6 +560,10 @@ export function DrawMode({ value, onValueChange, onGenerate3D, onClear, loading,
       attachFirst(nitrogen);
       const o1 = addFragmentAtom('O', anchorAtom ? BOND_LENGTH * 1.75 : BOND_LENGTH * 0.75, 24);
       const o2 = addFragmentAtom('O', anchorAtom ? BOND_LENGTH * 1.75 : BOND_LENGTH * 0.75, -24);
+      if (anchorAtom) {
+        nitrogen.charge = 1;
+        o2.charge = -1;
+      }
       addFragmentBond(nitrogen, o1, 2);
       addFragmentBond(nitrogen, o2, 1);
     }
@@ -698,10 +733,16 @@ export function DrawMode({ value, onValueChange, onGenerate3D, onClear, loading,
             <svg
               ref={svgRef}
               viewBox={`${viewBox.x} ${viewBox.y} ${viewBox.width} ${viewBox.height}`}
-              onMouseDown={handleCanvasMouseDown}
-              onMouseMove={handleCanvasMouseMove}
-              onMouseUp={endCanvasDrag}
-              onMouseLeave={endCanvasDrag}
+              onPointerDown={handleCanvasMouseDown}
+              onPointerMove={handleCanvasMouseMove}
+              onPointerUp={endCanvasDrag}
+              onPointerLeave={endCanvasDrag}
+              onPointerCancel={() => {
+                dragState.current = null;
+                setPreviewBond(null);
+                setAtoms(cloneSketch(history.current[history.current.length - 1]).atoms);
+                suppressNextClick.current = false;
+              }}
               onClick={handleCanvasClick}
               className="h-full w-full touch-none"
               role="img"
@@ -727,7 +768,7 @@ export function DrawMode({ value, onValueChange, onGenerate3D, onClear, loading,
                       strokeWidth={selected || pending ? 3 : 2}
                     />
                     <text x={atom.x} y={atom.y + 5} textAnchor="middle" className="select-none fill-slate-950 text-[15px] font-bold">
-                      {formatAtomLabel(atom.element)}
+                      {sketchLabel(atom)}
                     </text>
                   </g>
                 );
@@ -735,10 +776,15 @@ export function DrawMode({ value, onValueChange, onGenerate3D, onClear, loading,
             </svg>
           </div>
 
-          <p className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs leading-5 text-slate-600">{sketchMessage}</p>
+          <p role="status" className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs leading-5 text-slate-600">
+            {layingOut ? 'Preparing your drawing…' : atoms.length && !sketchSmiles
+              ? 'Check the atom valences, aromatic bonds and stereo bonds before building, or supply SMILES directly.'
+              : sketchMessage}
+          </p>
         </div>
 
         <aside className="studio-draw-options">
+          <LocalBuildControls local={local} value={value} disabled={loading || layingOut} />
           <PeriodicTablePicker activeElement={activeElement} onSelectElement={handleSelectElement} onLockElement={handleLockElement} />
 
           <TemplateGroup title="Rings">
@@ -788,21 +834,29 @@ export function DrawMode({ value, onValueChange, onGenerate3D, onClear, loading,
             </label>
             <textarea
               id="draw-smiles"
-              value={draft}
-              onChange={(event) => updateDraft(normalizeSmiles(event.target.value))}
+              value={value}
+              onChange={(event) => {
+                layout.current?.abort();
+                onValueChange(event.target.value);
+              }}
               className="mt-2 h-20 w-full resize-none rounded-xl border border-slate-300 bg-white p-2 font-mono text-xs leading-5 outline-none focus:border-sky-500 focus:ring-4 focus:ring-sky-100"
               placeholder="Generated from drawing, or edit manually."
               spellCheck={false}
             />
+            {value.trim() && value !== sketchSmiles && (
+              <button className="cv-btn" type="button" disabled={layingOut} onClick={() => loadDrawing(value)}>
+                Apply to drawing
+              </button>
+            )}
           </div>
 
-          <div className="grid gap-2">
-            <p className="text-xs text-slate-600">Generating a model sends the notation for online 3D generation and property lookup.</p>
+          <div className="studio-online">
+            <p><strong>Online</strong> · Generate 3D Model sends the notation for property lookup and generation.</p>
             <button
               type="button"
               onClick={handleGenerate}
               disabled={loading || !effectiveSmiles.trim()}
-              className="rounded-xl bg-sky-700 px-3 py-2 text-xs font-semibold text-white transition hover:bg-sky-800 disabled:cursor-not-allowed disabled:opacity-50"
+              className="cv-btn"
             >
               {loading ? 'Generating' : 'Generate 3D Model'}
             </button>
@@ -872,11 +926,12 @@ function BondLines({ from, to, order, preview = false }: { from: AtomNode; to: A
   const oy = (dx / length) * 5;
   const strokeClass = preview ? 'stroke-sky-500 opacity-60' : 'stroke-slate-800';
 
-  if (order === 2) {
+  if (order === 2 || order === 'cross') {
+    const direction = order === 'cross' ? -1 : 1;
     return (
       <g className={strokeClass} strokeWidth={3} strokeLinecap="round">
-        <line x1={from.x + ox} y1={from.y + oy} x2={to.x + ox} y2={to.y + oy} />
-        <line x1={from.x - ox} y1={from.y - oy} x2={to.x - ox} y2={to.y - oy} />
+        <line x1={from.x + ox} y1={from.y + oy} x2={to.x + direction * ox} y2={to.y + direction * oy} />
+        <line x1={from.x - ox} y1={from.y - oy} x2={to.x - direction * ox} y2={to.y - direction * oy} />
       </g>
     );
   }
@@ -1007,142 +1062,4 @@ function boundingBox(atoms: AtomNode[]) {
     }),
     { minX: atoms[0]?.x ?? 0, minY: atoms[0]?.y ?? 0, maxX: atoms[0]?.x ?? 0, maxY: atoms[0]?.y ?? 0 }
   );
-}
-
-function graphToSmiles(atoms: AtomNode[], bonds: BondEdge[]) {
-  if (atoms.length === 0) return '';
-  if (atoms.length === 1) return atomToSmiles(atoms[0]);
-
-  const ringSmiles = detectSimpleRingSmiles(atoms, bonds);
-  if (ringSmiles) return ringSmiles;
-  if (hasCycle(atoms, bonds)) return '';
-
-  const adjacency = new Map<string, Array<{ atomId: string; bond: BondEdge }>>();
-  atoms.forEach((atom) => adjacency.set(atom.id, []));
-  bonds.forEach((bond) => {
-    adjacency.get(bond.from)?.push({ atomId: bond.to, bond });
-    adjacency.get(bond.to)?.push({ atomId: bond.from, bond });
-  });
-
-  const root = atoms.find((atom) => (adjacency.get(atom.id)?.length ?? 0) <= 1) ?? atoms[0];
-  const visited = new Set<string>();
-
-  const walk = (atomId: string, parentId?: string): string => {
-    visited.add(atomId);
-    const atom = atoms.find((candidate) => candidate.id === atomId);
-    if (!atom) return '';
-    const neighbors = (adjacency.get(atomId) ?? []).filter((neighbor) => neighbor.atomId !== parentId && !visited.has(neighbor.atomId));
-    if (neighbors.length === 0) return atomToSmiles(atom);
-
-    const [mainNeighbor, ...branches] = neighbors;
-    const branchText = branches
-      .map((neighbor) => `(${bondSymbol(neighbor.bond.order)}${walk(neighbor.atomId, atomId)})`)
-      .join('');
-    return `${atomToSmiles(atom)}${branchText}${bondSymbol(mainNeighbor.bond.order)}${walk(mainNeighbor.atomId, atomId)}`;
-  };
-
-  return walk(root.id);
-}
-
-function detectSimpleRingSmiles(atoms: AtomNode[], bonds: BondEdge[]) {
-  if (atoms.length < 3 || atoms.length !== bonds.length) return '';
-  const degree = new Map(atoms.map((atom) => [atom.id, 0]));
-  bonds.forEach((bond) => {
-    degree.set(bond.from, (degree.get(bond.from) ?? 0) + 1);
-    degree.set(bond.to, (degree.get(bond.to) ?? 0) + 1);
-  });
-  if ([...degree.values()].some((value) => value !== 2)) return '';
-
-  const ordered = orderCycleAtoms(atoms, bonds);
-  if (ordered.length !== atoms.length) return '';
-  const aromatic = bonds.every((bond) => bond.order === 'aromatic');
-
-  if (aromatic) {
-    if (atoms.length === 6) {
-      const first = ordered.find((atom) => atom.element === 'n') ?? ordered[0];
-      const rotated = rotateCycle(ordered, first.id);
-      return `${atomToSmiles(rotated[0])}1${rotated.slice(1).map(atomToSmiles).join('')}1`;
-    }
-    if (atoms.length === 5) {
-      const first = ordered.find((atom) => atom.element === 'o' || atom.element === 's' || atom.element === 'n') ?? ordered[0];
-      const rotated = rotateCycle(ordered, first.id);
-      return `${atomToSmiles(rotated[0])}1${rotated.slice(1).map(atomToSmiles).join('')}1`;
-    }
-  }
-
-  if (atoms.every((atom) => atom.element === 'C') && atoms.length >= 3 && atoms.length <= 6) {
-    return `C1${'C'.repeat(atoms.length - 1)}1`;
-  }
-
-  return '';
-}
-
-function orderCycleAtoms(atoms: AtomNode[], bonds: BondEdge[]) {
-  const adjacency = new Map<string, string[]>();
-  atoms.forEach((atom) => adjacency.set(atom.id, []));
-  bonds.forEach((bond) => {
-    adjacency.get(bond.from)?.push(bond.to);
-    adjacency.get(bond.to)?.push(bond.from);
-  });
-
-  const ordered: AtomNode[] = [];
-  let current = atoms[0]?.id;
-  let previous = '';
-  while (current && ordered.length < atoms.length) {
-    const atom = atoms.find((candidate) => candidate.id === current);
-    if (!atom) break;
-    ordered.push(atom);
-    const neighbors = adjacency.get(current) ?? [];
-    const next = neighbors.find((neighbor) => neighbor !== previous && !ordered.some((candidate) => candidate.id === neighbor));
-    previous = current;
-    current = next ?? '';
-  }
-  return ordered;
-}
-
-function rotateCycle(atoms: AtomNode[], startId: string) {
-  const index = atoms.findIndex((atom) => atom.id === startId);
-  if (index <= 0) return atoms;
-  return [...atoms.slice(index), ...atoms.slice(0, index)];
-}
-
-function hasCycle(atoms: AtomNode[], bonds: BondEdge[]) {
-  const adjacency = new Map<string, string[]>();
-  atoms.forEach((atom) => adjacency.set(atom.id, []));
-  bonds.forEach((bond) => {
-    adjacency.get(bond.from)?.push(bond.to);
-    adjacency.get(bond.to)?.push(bond.from);
-  });
-
-  const visited = new Set<string>();
-  const visit = (atomId: string, parentId?: string): boolean => {
-    visited.add(atomId);
-    for (const neighbor of adjacency.get(atomId) ?? []) {
-      if (neighbor === parentId) continue;
-      if (visited.has(neighbor)) return true;
-      if (visit(neighbor, atomId)) return true;
-    }
-    return false;
-  };
-
-  return atoms.some((atom) => !visited.has(atom.id) && visit(atom.id));
-}
-
-function atomToSmiles(atom: AtomNode) {
-  const element = atom.element;
-  if (element === element.toLowerCase()) return element;
-  if (['B', 'C', 'N', 'O', 'P', 'S', 'F', 'Cl', 'Br', 'I'].includes(element)) return element;
-  if (element === 'H') return '[H]';
-  return `[${element}]`;
-}
-
-function bondSymbol(order: BondOrder) {
-  if (order === 2) return '=';
-  if (order === 3) return '#';
-  if (order === 'aromatic') return ':';
-  return '';
-}
-
-function formatAtomLabel(element: string) {
-  return element.length === 1 ? element.toUpperCase() : element.charAt(0).toUpperCase() + element.slice(1);
 }

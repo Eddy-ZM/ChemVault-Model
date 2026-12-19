@@ -9,11 +9,12 @@ type Props = {
   query: string;
   setQuery: (query: string) => void;
   onSearch: (query: string) => Promise<void>;
+  onCreate: () => void;
   loading?: boolean;
   error?: string | null;
 };
 
-export function SearchMode({ query, setQuery, onSearch, loading, error }: Props) {
+export function SearchMode({ query, setQuery, onSearch, onCreate, loading, error }: Props) {
   const [showMatches, setShowMatches] = useState(false);
   const suggestions = showMatches || error ? suggestCompounds(query) : [];
 
@@ -81,6 +82,11 @@ export function SearchMode({ query, setQuery, onSearch, loading, error }: Props)
           ))}
         </div>
       )}
+
+      <div className="studio-create">
+        <button type="button" className="cv-btn" onClick={onCreate} disabled={loading}>Create locally</button>
+        <p>Build from SMILES or a drawing without a database.</p>
+      </div>
 
       <div className="mt-5">
         <p className="text-sm font-semibold text-slate-700">Search examples</p>

@@ -69,6 +69,7 @@ import { formatValue } from '@/lib/chem/moleculeUtils';
 import { beginQuantumCalculationJourney, durationBucket, trackProductEvent } from '@/lib/productTelemetry';
 
 type Metadata = {
+  method?: string;
   name?: string;
   source?: string;
   smiles?: string | null;
@@ -276,17 +277,19 @@ export function MoleculePropertiesPanel({ metadata, properties, loading, onCopy 
   const inchiKey = metadata?.inchikey?.trim() || 'N/A';
   const formula = metadata?.formula || properties.formula || 'N/A';
   const molecularWeight = metadata?.molecularWeight ?? properties.molecularWeight ?? 'N/A';
+  const planar = Boolean(metadata?.method?.includes('2D'));
   const electrostatics = useMemo(
-    () => analyzeElectrostatics(metadata?.structureData, metadata?.structureFormat),
-    [metadata?.structureData, metadata?.structureFormat]
+    () => analyzeElectrostatics(planar ? null : metadata?.structureData, metadata?.structureFormat),
+    [metadata?.structureData, metadata?.structureFormat, planar]
   );
   const quantumInput = useMemo(
-    () => structureToXyz(metadata?.structureData, metadata?.structureFormat),
-    [metadata?.structureData, metadata?.structureFormat]
+    () => structureToXyz(planar ? null : metadata?.structureData, metadata?.structureFormat),
+    [metadata?.structureData, metadata?.structureFormat, planar]
   );
   const [desktopQuantum, setDesktopQuantum] = useState(false);
   const sources: Record<string, string> = {
     search: 'PubChem',
+    local: metadata?.method || 'Local structure',
     upload: metadata?.smiles ? 'SMILES file, generated online' : 'Local file',
     draw: 'Drawing',
     smiles: 'SMILES',
@@ -328,7 +331,8 @@ export function MoleculePropertiesPanel({ metadata, properties, loading, onCopy 
         </dl>
       )}
 
-      {desktopQuantum ? <ProfessionalQuantumPanel metadata={metadata} xyz={quantumInput} /> : <ElectrostaticPanel analysis={electrostatics} />}
+      {planar ? <p className="cv-callout">A 2D diagram shows connectivity. Use a 3D model for spatial calculations.</p>
+        : desktopQuantum ? <ProfessionalQuantumPanel metadata={metadata} xyz={quantumInput} /> : <ElectrostaticPanel analysis={electrostatics} />}
     </section>
   );
 }

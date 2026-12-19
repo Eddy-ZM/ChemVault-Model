@@ -1,19 +1,20 @@
 'use client';
 
 import { StudioDialog } from '@/components/ui/StudioDialog';
+import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MoleculeApiPayload, MoleculeGenerationResponse, MoleculeProperties, PdbRecord } from '@/lib/chem/types';
 import { downloadText, fileNameForFormat, safeFileBaseName } from '@/lib/chem/fileExport';
 import { createBrandedPngDataUrl } from '@/lib/chem/exportBranding';
 import { emptyProperties } from '@/lib/chem/moleculeUtils';
 import { normalizeSmiles } from '@/lib/chem/smiles';
+import { buildLocalStructure, exportedDraft, type LocalInput } from '@/lib/chem/localStructure';
 import { isCompoundRecord, linkedCompound, matchingCids, normalizeCompoundQuery } from '@/lib/chem/compoundNames';
 import { fetchWithTimeout } from '@/lib/chem/http';
 import { checkUploadCoordinates, load3dmolScript, MoleculeViewerHandle } from '@/components/molecule/MoleculeViewer3D';
 import { MOLECULE_MODES, MoleculeMode, MoleculeModeTabs } from '@/components/molecule/MoleculeModeTabs';
 import { SearchMode } from '@/components/molecule/SearchMode';
 import { SmilesMode } from '@/components/molecule/SmilesMode';
-import { DrawMode } from '@/components/molecule/DrawMode';
 import { UploadMode, UploadPayload } from '@/components/molecule/UploadMode';
 import { PdbMode } from '@/components/molecule/PdbMode';
 import { ViewerPanel } from '@/components/molecule/ViewerPanel';
@@ -25,7 +26,12 @@ import { DataProcessingNotice } from '@/components/molecule/DataProcessingNotice
 import { durationBucket, trackProductEvent } from '@/lib/productTelemetry';
 
 type StructureFormat = 'sdf' | 'mol' | 'xyz' | 'pdb' | 'cif';
-type MoleculeSource = 'search' | 'smiles' | 'draw' | 'upload' | 'pdb';
+const DrawMode = dynamic(() => import('./DrawMode').then(module => module.DrawMode), {
+  ssr: false,
+  loading: () => <p role="status" className="studio-form">Loading the drawing tools…</p>
+});
+
+type MoleculeSource = 'search' | 'smiles' | 'draw' | 'upload' | 'pdb' | 'local';
 type Toast = { id: number; text: string; level: 'error' | 'success' | 'info' };
 type SearchCandidate = MoleculeApiPayload;
 type SearchCandidateState = { query: string; candidates: SearchCandidate[] };
@@ -46,6 +52,7 @@ type CurrentMolecule = {
   pdbId?: string | null;
   fileName?: string | null;
   method?: string;
+  warning?: string;
 };
 
 type StructureState = {
@@ -90,6 +97,10 @@ export function MoleculeStudio() {
   const [loadingProperties, setLoadingProperties] = useState(false);
   const [loadingPdb, setLoadingPdb] = useState(false);
   const [loadingUpload, setLoadingUpload] = useState(false);
+  const localTask = useRef<AbortController | null>(null);
+  const [building, setBuilding] = useState(false);
+  const [localName, setLocalName] = useState('');
+  const [planar, setPlanar] = useState(false);
   const [loadingExport, setLoadingExport] = useState(false);
   const [exportNotice, setExportNotice] = useState<string | null>(null);
 
@@ -148,10 +159,10 @@ export function MoleculeStudio() {
   const updateSmilesDraft = useCallback(
     (value: string) => {
       setSmiles(value);
-
+      clearModeError(activeMode);
       pushSmilesHistory(value);
     },
-    [pushSmilesHistory]
+    [activeMode, clearModeError, pushSmilesHistory]
   );
 
   const loadProperties = useCallback(
@@ -223,11 +234,88 @@ export function MoleculeStudio() {
     undoStack.current = [''];
     redoStack.current = [];
     setSmiles('');
+    setLocalName('');
+    setPlanar(false);
+    clearModeError(activeMode);
     setCurrentMolecule({ source: activeMode === 'pdb' ? 'pdb' : 'smiles', smiles: null, structureData: null, structureFormat: 'sdf' });
     setProperties(emptyProperties());
     setPdbMeta(undefined);
     syncViewer(null, 'sdf');
-  }, [activeMode, syncViewer]);
+  }, [activeMode, clearModeError, syncViewer]);
+
+  const focusEditor = () => {
+    setActiveMode('smiles');
+    requestAnimationFrame(() => {
+      document.getElementById('smiles-entry')?.focus({ preventScroll: true });
+      document.getElementById('structure-input')?.scrollIntoView({ block: 'nearest' });
+    });
+  };
+
+  const createLocal = () => {
+    if (smiles.trim() && smiles !== currentMolecule.smiles &&
+        !window.confirm('Start a new SMILES draft? Cancel to keep your edits.')) return;
+    setLocalName(searchQuery.trim().slice(0, 160));
+    setPlanar(false);
+    updateSmilesDraft('');
+    clearModeError('smiles');
+    focusEditor();
+  };
+
+  useEffect(() => {
+    const cancel = () => localTask.current?.abort();
+    window.addEventListener('pagehide', cancel);
+    return () => {
+      window.removeEventListener('pagehide', cancel);
+      cancel();
+    };
+  }, []);
+
+  const buildLocal = useCallback(async (input: LocalInput, mode: MoleculeMode, fileName?: string) => {
+    localTask.current?.abort();
+    const controller = new AbortController();
+    localTask.current = controller;
+    clearModeError(mode);
+    setBuilding(true);
+    try {
+      const result = await buildLocalStructure(input, controller.signal);
+      await load3dmolScript();
+      controller.signal.throwIfAborted();
+      checkUploadCoordinates(result.sdf, 'sdf');
+      const name = result.sdf.split(/\r?\n/, 1)[0];
+      // Replace identity, coordinates and exports together. Deliberately
+      // discard any public CID or properties of the previously loaded model.
+      setSmiles(result.smiles);
+      pushSmilesHistory(result.smiles);
+      setLocalName(name === 'Custom molecule' ? '' : name);
+      if (mode === 'upload') setPlanar(false);
+      setProperties(result.properties);
+      setPdbMeta(undefined);
+      syncViewer(result.sdf, 'sdf');
+      setCurrentMolecule({
+        source: 'local', name, fileName, smiles: result.smiles, formula: result.formula,
+        method: input.verifySdf ? `Imported ${result.dimension}D SDF` :
+          result.dimension === 3 ? 'Estimated 3D · OpenChemLib' : '2D diagram · OpenChemLib',
+        warning: result.dimension === 2 ? result.warning : undefined,
+        structureData: result.sdf, structureFormat: 'sdf'
+      });
+    } catch (error) {
+      if (controller.signal.aborted) {
+        if (localTask.current === controller) toast('Build cancelled. The current model is unchanged.');
+      } else {
+        setModeError(mode, error instanceof Error ? error.message : 'Local generation failed. Check the structure.');
+      }
+    } finally {
+      if (localTask.current === controller) {
+        localTask.current = null;
+        setBuilding(false);
+      }
+    }
+  }, [clearModeError, pushSmilesHistory, setModeError, syncViewer, toast]);
+
+  const localControls = {
+    name: localName, onNameChange: setLocalName, planar, onPlanarChange: setPlanar,
+    onBuild: (value: string) => buildLocal({ name: localName, smiles: value, dimension: planar ? '2d' : 'auto' }, activeMode)
+  };
 
   const generate3DFromSmiles = useCallback(
     async (rawValue: string, source: MoleculeSource, metadata: Partial<CurrentMolecule> = {}, modeForError: MoleculeMode = 'smiles') => {
@@ -259,6 +347,7 @@ export function MoleculeStudio() {
         const [payload, nextProperties] = await Promise.all([generationPromise, propertiesPromise]);
 
         await validateOnlineModel(payload.data, payload.cid);
+        setLocalName('');
         setSmiles(nextSmiles);
         pushSmilesHistory(nextSmiles);
         syncViewer(payload.data, 'sdf');
@@ -342,6 +431,8 @@ export function MoleculeStudio() {
         const [nextProperties, model] = await Promise.all([loadProperties(nextSmiles), fetchStructureForCid(result.cid)]);
         // Commit the editor, active identity and exports together only after
         // verifying the CID and parsing the coordinates of the new model.
+        setLocalName('');
+        setPlanar(false);
         setSmiles(nextSmiles);
         pushSmilesHistory(nextSmiles);
         syncViewer(model.data, 'sdf');
@@ -387,7 +478,7 @@ export function MoleculeStudio() {
             needsSelection?: boolean;
           }>(response, 'Search failed');
           if (response.status === 404) {
-            throw new Error('No match found. Check the spelling, try an English name or enter a PubChem CID.');
+            throw new Error('No PubChem match. Choose Create locally to name and build your own structure, or try an English name or CID.');
           }
           if (!response.ok) {
             throw new Error(apiErrorMessage(payload.error, 'Search failed'));
@@ -473,7 +564,7 @@ export function MoleculeStudio() {
   );
 
   const loadUploadedFile = useCallback(
-    async ({ content, format, fileName, fileSize }: UploadPayload) => {
+    async ({ content, format, fileName, fileSize, local }: UploadPayload) => {
       clearModeError('upload');
       setLoadingUpload(true);
       try {
@@ -493,13 +584,22 @@ export function MoleculeStudio() {
           if (!firstSmiles) {
             throw new Error('No SMILES string found in this text file.');
           }
-          await generate3DFromSmiles(firstSmiles, 'upload', { name: 'Imported SMILES', fileName }, 'upload');
+          if (local) {
+            await buildLocal({ smiles: firstSmiles, name: stripFileExtension(fileName), dimension: 'auto' }, 'upload', fileName);
+          } else {
+            await generate3DFromSmiles(firstSmiles, 'upload', { name: 'Imported SMILES', fileName }, 'upload');
+          }
           return;
         }
 
         if (format === 'sdf' || format === 'mol' || format === 'xyz' || format === 'pdb' || format === 'cif') {
           const structureFormat = format;
           checkUploadCoordinates(content, structureFormat);
+          const draft = format === 'sdf' ? exportedDraft(content) : null;
+          if (draft) {
+            await buildLocal(draft, 'upload', fileName);
+            return;
+          }
           setProperties(emptyProperties());
           setPdbMeta(undefined);
           setCurrentMolecule({
@@ -526,7 +626,7 @@ export function MoleculeStudio() {
         setLoadingUpload(false);
       }
     },
-    [clearModeError, generate3DFromSmiles, setModeError, syncViewer]
+    [buildLocal, clearModeError, generate3DFromSmiles, setModeError, syncViewer]
   );
 
   const loadPdb = useCallback(
@@ -673,6 +773,10 @@ export function MoleculeStudio() {
 
   useEffect(() => {
     const keyDown = (event: KeyboardEvent) => {
+      if (localTask.current) {
+        if (event.key === 'Escape') localTask.current.abort();
+        return;
+      }
       if (event.defaultPrevented || event.repeat || event.isComposing || event.keyCode === 229 || event.altKey) return;
       if (document.querySelector('dialog[open]') || event.composedPath().some((node) => node instanceof HTMLDialogElement)) return;
       if (event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.matches('input, textarea, select, [role=textbox]'))) return;
@@ -736,6 +840,9 @@ export function MoleculeStudio() {
   }, [structure]);
 
   const sourceLabel = useMemo(() => {
+    if (currentMolecule.source === 'local') {
+      return [currentMolecule.name, currentMolecule.formula, currentMolecule.method, currentMolecule.warning].filter(Boolean).join(' · ');
+    }
     if (currentMolecule.source === 'pdb') return currentMolecule.pdbId ? `Loaded PDB ${currentMolecule.pdbId}` : 'Protein structure workflow';
     if (currentMolecule.source === 'upload') return currentMolecule.fileName ? `Imported ${currentMolecule.fileName}` : 'Uploaded structure workflow';
     if (currentMolecule.cid) {
@@ -756,6 +863,7 @@ export function MoleculeStudio() {
   );
 
   const globalLoading = useMemo(() => {
+    if (building) return { label: 'Building on this device', description: 'Checking the structure and preparing coordinates.' };
     if (loadingSearch) return { label: 'Searching molecule', description: 'Querying molecular records and preparing the selected structure.' };
     if (loadingPdb) return { label: 'Loading PDB structure', description: 'Fetching the structure file and metadata.' };
     if (loadingUpload) return { label: 'Loading structure file', description: 'Reading and validating the selected molecular structure.' };
@@ -763,7 +871,7 @@ export function MoleculeStudio() {
     if (loadingExport) return { label: 'Exporting file', description: 'Preparing the requested output file.' };
     if (detailsOpen && loadingProperties) return { label: 'Updating structure details', description: 'Calculating molecular properties for the current structure.' };
     return null;
-  }, [detailsOpen, loading3D, loadingExport, loadingPdb, loadingProperties, loadingSearch, loadingUpload]);
+  }, [building, detailsOpen, loading3D, loadingExport, loadingPdb, loadingProperties, loadingSearch, loadingUpload]);
 
   const toastClass = useCallback((level: Toast['level']) => {
     if (level === 'error') return 'border-rose-200 text-rose-700';
@@ -773,7 +881,7 @@ export function MoleculeStudio() {
 
   return (
     <div className="studio-workspace">
-      <main id="main" inert={loadingSearch || loading3D}>
+      <main id="main" inert={loadingSearch || loading3D || building}>
         <div className="studio-toolstrip">
           <h1 className="sr-only">Molecule Studio workspace</h1>
           <MoleculeModeTabs activeMode={activeMode} onChange={setActiveMode} />
@@ -790,12 +898,14 @@ export function MoleculeStudio() {
                   clearModeError('search');
                 }}
                 onSearch={loadByQuery}
+                onCreate={createLocal}
                 loading={loadingSearch}
                 error={modeErrors.search}
               />
             ) : null}
             {activeMode === 'smiles' ? (
               <SmilesMode
+                local={localControls}
                 value={smiles}
                 onValueChange={updateSmilesDraft}
                 onLoad={loadSmiles}
@@ -807,6 +917,7 @@ export function MoleculeStudio() {
             ) : null}
             {activeMode === 'draw' ? (
               <DrawMode
+                local={localControls}
                 value={smiles}
                 onValueChange={updateSmilesDraft}
                 onGenerate3D={loadDrawnSmiles}
@@ -831,13 +942,7 @@ export function MoleculeStudio() {
                 <button
                   type="button"
                   className="cv-btn cv-primary"
-                  onClick={() => {
-                    setActiveMode('smiles');
-                    requestAnimationFrame(() => {
-                      document.getElementById('smiles-entry')?.focus({ preventScroll: true });
-                      document.getElementById('structure-input')?.scrollIntoView({ block: 'nearest' });
-                    });
-                  }}
+                  onClick={focusEditor}
                 >
                   {smiles === currentMolecule.smiles ? 'Edit SMILES' : 'Resume SMILES draft'}
                 </button>
@@ -846,6 +951,11 @@ export function MoleculeStudio() {
                 Structure Details
               </button>
             </div>
+            {structure.data && (activeMode === 'smiles' || activeMode === 'draw') &&
+              (smiles !== currentMolecule.smiles || (currentMolecule.source === 'local' &&
+                (localName.trim() || 'Custom molecule') !== currentMolecule.name)) && (
+              <p className="studio-pending" role="status">The viewer and coordinate download still use the last model. Build to apply your edits.</p>
+            )}
             <ViewerPanel
               ref={viewerRef}
               loading={loading3D || loadingSearch || loadingPdb || loadingUpload}
@@ -985,7 +1095,11 @@ export function MoleculeStudio() {
         visible={Boolean(globalLoading)}
         label={globalLoading?.label || 'Loading'}
         description={globalLoading?.description}
-      />
+      >
+        {building && (
+          <button type="button" className="cv-btn mt-4" onClick={() => localTask.current?.abort()}>Cancel build</button>
+        )}
+      </GlobalLoadingOverlay>
     </div>
   );
 }

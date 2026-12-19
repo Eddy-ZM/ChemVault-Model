@@ -34,6 +34,7 @@ build/*
 release/
 dist_electron/
 public/vendor/3Dmol-min.js
+public/vendor/openchemlib-*/
 public/app-version.json
 .wrangler/
 .DS_Store

@@ -51,6 +51,7 @@
     "eslint": "9.39.2",
     "eslint-config-next": "16.5.1",
     "next": "16.5.1",
+    "openchemlib": "9.26.0",
     "playwright": "^1.61.1",
     "postcss": "8.5.35",
     "react": "19.2.7",

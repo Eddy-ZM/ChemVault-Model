@@ -13,6 +13,7 @@ require.extensions['.ts'] = (module, fileName) => {
 const { linkedCompound, matchingCids, normalizeCompoundQuery, suggestCompounds } = require('../src/lib/chem/compoundNames.ts');
 const { onRequestGet } = require('../functions/api/chem/pubchem/search.ts');
 const { fetchStructure } = require('../src/lib/chem/pubchem.ts');
+const { graphToSmiles, sketchFromRecord } = require('../src/lib/chem/sketch.ts');
 const names = require('../src/lib/chem/compound-names.json');
 if (oldLoader) require.extensions['.ts'] = oldLoader;
 else delete require.extensions['.ts'];
@@ -135,4 +136,38 @@ test('the service distinguishes an unavailable provider from a missing record', 
   assert.equal((await search('nonexistent')).status, 404);
   assert.equal((await search('99999999')).status, 404);
   assert.equal((await search('')).status, 400);
+});
+
+test('local generation preserves the selected isomer and labels a missing stereocentre', async () => {
+  const { generateStructure } = await import('../src/lib/chem/generate.js');
+  const { Molecule } = await import('openchemlib');
+  const smiles = 'C=C(C)[C@@H]1CC=C(C)C(=O)C1';
+  const built = await generateStructure(smiles, { name: 'Carvone\ntrial' });
+  assert.equal(built.dimension, 3);
+  assert.equal(built.formula, 'C10H14O');
+  assert.equal(built.sdf.split('\n')[0], 'Carvone trial');
+  assert.equal(Molecule.fromMolfile(built.sdf).getIDCode(), Molecule.fromSmiles(smiles).getIDCode());
+  assert.doesNotMatch(built.sdf, /PUBCHEM_COMPOUND_CID/);
+  const unspecified = await generateStructure('C=C(C)C1CC=C(C)C(=O)C1');
+  assert.equal(unspecified.dimension, 2);
+  assert.match(unspecified.warning, /stereo/i);
+});
+
+test('editable sketches round-trip substituents, stereochemistry, isotopes and disconnected atoms', async () => {
+  const { generateStructure } = await import('../src/lib/chem/generate.js');
+  const { Molecule } = await import('openchemlib');
+  for (const smiles of ['COc1ccc(cc1)[N+](=O)[O-]', 'C=C(C)[C@H]1CC=C(C)C(=O)C1', 'F/C=C/F', 'CC=CC',
+    'C=C(C)C1CC=C(C)C(=O)C1', '[13CH3][NH3+]', '[Na+].[Cl-]', '[N]=O', '[O-][Mn](=O)(=O)=O.[K+]']) {
+    const { sdf } = await generateStructure(smiles, { dimension: '2d' });
+    const sketch = sketchFromRecord(sdf, 900, 520, 78);
+    const edited = graphToSmiles(sketch.atoms, sketch.bonds);
+    assert.equal(Molecule.fromSmiles(edited).getIDCode(), Molecule.fromSmiles(smiles).getIDCode(), smiles);
+  }
+});
+
+test('invalid custom input cannot silently generate a different model', async () => {
+  const { generateStructure } = await import('../src/lib/chem/generate.js');
+  for (const invalid of ['my custom compound', 'CCO label', 'C1CC', '[CH5]', 'CC(', 'C1C1', 'C'.repeat(501)]) {
+    await assert.rejects(generateStructure(invalid));
+  }
 });

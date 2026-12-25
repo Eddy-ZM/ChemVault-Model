@@ -2,6 +2,7 @@
 
 import { FormEvent, useState } from 'react';
 import { suggestCompounds } from '@/lib/chem/compoundNames';
+import { searchSmiles } from '@/lib/chem/smiles';
 
 const EXAMPLES = ['Water', 'Ethanol', 'Benzene', 'Caffeine', 'Aspirin', 'Paracetamol', 'Ibuprofen', 'Glucose'];
 
@@ -9,32 +10,35 @@ type Props = {
   query: string;
   setQuery: (query: string) => void;
   onSearch: (query: string) => Promise<void>;
-  onCreate: () => void;
+  onCreate: (target: 'smiles' | 'draw' | 'build', smiles?: string) => void;
   loading?: boolean;
   error?: string | null;
 };
 
 export function SearchMode({ query, setQuery, onSearch, onCreate, loading, error }: Props) {
   const [showMatches, setShowMatches] = useState(false);
-  const suggestions = showMatches || error ? suggestCompounds(query) : [];
+  const structure = searchSmiles(query);
+  const localSmiles = structure?.automatic ? structure.value : undefined;
+  const suggestions = localSmiles === undefined && (showMatches || error) ? suggestCompounds(query) : [];
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setShowMatches(false);
+    if (localSmiles !== undefined) return onCreate('build', localSmiles);
     await onSearch(query);
   };
 
   return (
     <section className="studio-form">
       <div className="max-w-3xl">
-        <h2 className="studio-input-title">Search PubChem</h2>
+        <h2 className="studio-input-title">{localSmiles !== undefined ? 'Build from SMILES' : 'Search PubChem'}</h2>
         <p className="mt-2 text-sm leading-6 text-slate-600">
-          Enter an English or common Chinese name, synonym or CID. Check the compound before editing its SMILES.
+          Search online by English or Chinese name, synonym or CID. To build privately, prefix your structure with <code>SMILES:</code> as in <code>SMILES: CCO</code>.
         </p>
       </div>
 
       <form onSubmit={submit} className="studio-query">
-        <label htmlFor="compound-search">Compound name or CID</label>
+        <label htmlFor="compound-search">Compound name, CID or SMILES</label>
         <input
           id="compound-search"
           value={query}
@@ -56,11 +60,26 @@ export function SearchMode({ query, setQuery, onSearch, onCreate, loading, error
           disabled={loading}
           className="cv-btn cv-primary"
         >
-          {loading ? 'Searching' : 'Search PubChem'}
+          {loading ? 'Searching' : localSmiles !== undefined ? 'Build 3D locally' : 'Search PubChem'}
         </button>
       </form>
 
       {error ? <p role="alert" className="cv-callout mt-3" data-state="error">{error}</p> : null}
+
+      <div className="studio-create">
+        {structure && !structure.automatic && (
+          <button type="button" className="cv-btn" onClick={() => onCreate('build', structure.value)} disabled={loading}>
+            Use as SMILES
+          </button>
+        )}
+        <button type="button" className="cv-btn" onClick={() => onCreate('smiles', localSmiles)} disabled={loading}>Create locally</button>
+        <button type="button" className="cv-btn" onClick={() => onCreate('draw', localSmiles)} disabled={loading}>Draw structure</button>
+        <p>{localSmiles !== undefined
+          ? 'Edit this structure on your device. If 3D is unavailable, you can still edit the 2D diagram.'
+          : structure
+            ? 'Use as SMILES builds on this device. Search PubChem sends the query online.'
+            : 'Use the name above as a label. Enter SMILES or draw the molecule to build it on this device.'}</p>
+      </div>
 
       {suggestions.length > 0 && (
         <div className="studio-suggestions" role="group" aria-label="Matching compounds">
@@ -82,11 +101,6 @@ export function SearchMode({ query, setQuery, onSearch, onCreate, loading, error
           ))}
         </div>
       )}
-
-      <div className="studio-create">
-        <button type="button" className="cv-btn" onClick={onCreate} disabled={loading}>Create locally</button>
-        <p>Build from SMILES or a drawing without a database.</p>
-      </div>
 
       <div className="mt-5">
         <p className="text-sm font-semibold text-slate-700">Search examples</p>

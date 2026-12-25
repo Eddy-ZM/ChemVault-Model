@@ -56,6 +56,28 @@ test('local compound suggestions preserve the query without sending it or untrus
   expect(requests).toEqual([]);
 });
 
+test('a failed public lookup keeps the name for local drawing and SMILES editing', async ({ page }) => {
+  const searches: string[] = [];
+  await page.route('**/api/chem/pubchem/search?*', route => {
+    searches.push(new URL(route.request().url()).searchParams.get('query') || '');
+    return route.fulfill({ status: 404, json: { error: 'No matching compound found' } });
+  });
+  await page.goto('/molecule/');
+  const input = page.locator('#compound-search');
+  const name = 'Unknown product 47';
+  await input.fill(name);
+  await input.press('Enter');
+  await expect(page.locator('.studio-form [role=alert]')).toContainText('No PubChem match');
+  await page.getByRole('button', { name: 'Draw structure', exact: true }).click();
+  await expect(page.locator('#local-name')).toHaveValue(name);
+  await expect(page.locator('#draw-smiles')).toHaveValue('');
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await page.getByRole('button', { name: 'Create locally', exact: true }).click();
+  await expect(page.locator('#local-name')).toHaveValue(name);
+  await expect(page.locator('#smiles-entry')).toHaveValue('');
+  expect(searches).toEqual([name]);
+});
+
 test('loaded molecule and structure details', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));

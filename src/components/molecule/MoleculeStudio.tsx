@@ -251,16 +251,6 @@ export function MoleculeStudio() {
     });
   };
 
-  const createLocal = () => {
-    if (smiles.trim() && smiles !== currentMolecule.smiles &&
-        !window.confirm('Start a new SMILES draft? Cancel to keep your edits.')) return;
-    setLocalName(searchQuery.trim().slice(0, 160));
-    setPlanar(false);
-    updateSmilesDraft('');
-    clearModeError('smiles');
-    focusEditor();
-  };
-
   useEffect(() => {
     const cancel = () => localTask.current?.abort();
     window.addEventListener('pagehide', cancel);
@@ -311,6 +301,28 @@ export function MoleculeStudio() {
       }
     }
   }, [clearModeError, pushSmilesHistory, setModeError, syncViewer, toast]);
+
+  const createLocal = (target: 'smiles' | 'draw' | 'build', value?: string) => {
+    const mode = target === 'draw' ? 'draw' : 'smiles';
+    const name = value === undefined ? searchQuery.trim().slice(0, 160) : '';
+    const draft = value ?? '';
+    const savedName = currentMolecule.source === 'local' && currentMolecule.name !== 'Custom molecule'
+      ? currentMolecule.name : '';
+    const replacingDraft = (smiles.trim() && smiles !== currentMolecule.smiles && smiles !== draft) ||
+      (localName !== savedName && localName !== name);
+    if (replacingDraft && !window.confirm('Start a new local draft? Cancel to keep your edits.')) return;
+
+    setLocalName(name);
+    setPlanar(false);
+    updateSmilesDraft(draft);
+    clearModeError(mode);
+    if (mode === 'draw') setActiveMode(mode);
+    else focusEditor();
+    if (target === 'build') {
+      if (!draft) setModeError(mode, 'Enter a SMILES string to build a model.');
+      else void buildLocal({ smiles: draft, name, dimension: 'auto' }, mode);
+    }
+  };
 
   const localControls = {
     name: localName, onNameChange: setLocalName, planar, onPlanarChange: setPlanar,
@@ -457,7 +469,7 @@ export function MoleculeStudio() {
       const operationStartedAt = performance.now();
       const trimmed = normalizeCompoundQuery(query);
       if (!trimmed) {
-        const message = 'Enter a molecule name, synonym, fuzzy spelling, or PubChem CID.';
+        const message = 'Enter a compound name, synonym, PubChem CID or SMILES.';
         setModeError('search', message);
         return;
       }
@@ -478,7 +490,7 @@ export function MoleculeStudio() {
             needsSelection?: boolean;
           }>(response, 'Search failed');
           if (response.status === 404) {
-            throw new Error('No PubChem match. Choose Create locally to name and build your own structure, or try an English name or CID.');
+            throw new Error('No PubChem match. Choose Create locally to enter SMILES or Draw structure to sketch the molecule. Both keep the compound name.');
           }
           if (!response.ok) {
             throw new Error(apiErrorMessage(payload.error, 'Search failed'));

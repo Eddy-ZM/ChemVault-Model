@@ -33,6 +33,65 @@ async function exportSdf(page: Page) {
   return readFile(await download.path(), 'utf8');
 }
 
+test('search builds a private SMILES directly and preserves the model after invalid input', async ({ page }) => {
+  await page.goto('/molecule/');
+  const input = page.locator('#compound-search');
+  const entry = page.locator('#smiles-entry');
+  await input.fill(carvone);
+  await expect(button(page, 'Build 3D locally')).toBeVisible();
+  await input.press('Enter');
+  await expect(entry).toHaveValue(carvone);
+  await expect(page.locator('#local-name')).toHaveValue('');
+  await expect(page.locator('.studio-source')).toContainText('C10H14O · Estimated 3D', { timeout: 20000 });
+  const sdf = await exportSdf(page);
+  expect(sdf).toContain('>  <CHEMVAULT_SMILES>\n' + carvone);
+  await button(page, 'Search').click();
+  await input.fill('SMILES: C1CC');
+  await input.press('Enter');
+  await expect(entry).toHaveValue('C1CC');
+  await expect(page.locator('.studio-form [role=alert]')).toBeVisible();
+  expect(await exportSdf(page)).toBe(sdf);
+  await button(page, 'Search').click();
+  await input.fill('SMILES: CCO');
+  page.once('dialog', dialog => dialog.dismiss());
+  await input.press('Enter');
+  await expect(input).toBeVisible();
+  await button(page, 'SMILES').first().click();
+  await expect(entry).toHaveValue('C1CC');
+});
+
+test('an explicit SMILES stays local when built or sent straight to Draw', async ({ page }) => {
+  await page.goto('/molecule/');
+  const input = page.locator('#compound-search');
+  await input.fill('SMILES: CCO');
+  await button(page, 'Build 3D locally').click();
+  await expect(page.locator('#smiles-entry')).toHaveValue('CCO');
+  await expect(page.locator('.studio-source')).toContainText('C2H6O · Estimated 3D', { timeout: 20000 });
+  await button(page, 'Search').click();
+  await input.fill('SMILES: CCN');
+  await button(page, 'Draw structure').click();
+  await expect(page.locator('#draw-smiles')).toHaveValue('CCN');
+  await expect(page.locator('.studio-sketch svg circle')).toHaveCount(3, { timeout: 12000 });
+  await button(page, 'Build locally').click();
+  await expect(page.locator('.studio-source')).toContainText('C2H7N · Estimated 3D', { timeout: 20000 });
+});
+
+test('short chains require explicit local selection and can be edited from the drawing', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto('/molecule/');
+  const input = page.locator('#compound-search');
+  for (const term of ['CO', 'NO', 'C2H6O', 'CCO']) {
+    await input.fill(term);
+    await expect(button(page, 'Search PubChem')).toBeVisible();
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  await button(page, 'Use as SMILES').click();
+  await expect(page.locator('#smiles-entry')).toHaveValue('CCO');
+  await expect(page.locator('.studio-source')).toContainText('C2H6O · Estimated 3D', { timeout: 20000 });
+  await button(page, 'Draw').click();
+  await expect(page.locator('.studio-sketch svg circle')).toHaveCount(3, { timeout: 12000 });
+});
+
 test('custom compound can be built, changed, exported and reopened without PubChem', async ({ page }) => {
   await page.goto('/molecule/');
   await page.locator('#compound-search').fill(label);

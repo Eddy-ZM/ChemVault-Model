@@ -11,6 +11,7 @@ require.extensions['.ts'] = (module, fileName) => {
   module._compile(output, fileName);
 };
 const { linkedCompound, matchingCids, normalizeCompoundQuery, suggestCompounds } = require('../src/lib/chem/compoundNames.ts');
+const { searchSmiles } = require('../src/lib/chem/smiles.ts');
 const { onRequestGet } = require('../functions/api/chem/pubchem/search.ts');
 const { fetchStructure } = require('../src/lib/chem/pubchem.ts');
 const { graphToSmiles, sketchFromRecord } = require('../src/lib/chem/sketch.ts');
@@ -69,6 +70,24 @@ test('parentheses, stereochemistry, branched SMILES and charges keep their meani
     assert.equal(normalizeCompoundQuery(query), query);
   }
   assert.equal(normalizeCompoundQuery('PubChem CID 002519'), '2519');
+});
+
+test('only unmistakable structures bypass public search, preserving the original notation', () => {
+  for (const value of ['CC(C)O', 'c1ccccc1', 'C1CC1', 'C%12CC%12', 'C/C=C\\C', '[Na+].[Cl-]', 'N[C@@H](C)C(=O)O', 'C#N']) {
+    assert.deepEqual(searchSmiles('  ' + value + '  '), { value, automatic: true });
+  }
+  for (const value of ['CCO', 'CO', 'NO', 'CCCl']) {
+    assert.deepEqual(searchSmiles(value), { value, automatic: false });
+    assert.deepEqual(searchSmiles('Smiles: ' + value), { value, automatic: true });
+  }
+  for (const value of ['', 'C1CC', 'invalid input']) {
+    assert.deepEqual(searchSmiles('SMILES: ' + value), { value, automatic: true });
+  }
+  assert.deepEqual(searchSmiles('SMILES：CCO'), { value: 'CCO', automatic: true });
+  for (const term of ['2519', 'PubChem CID: 702', 'C2H6O', 'CO2', 'N2O2', 'C6H6', 'C2F4O2', 'B(Cl)3', 'NO3-', 'C-13', 'B-12', 'Draft 2', '(R)-carvone',
+    ...names.flatMap(row => [row.name, ...row.aliases])]) {
+    assert.ok(!searchSmiles(term)?.automatic, term);
+  }
 });
 
 test('only a single positive numeric CID in explicit search mode can open a shared structure', () => {

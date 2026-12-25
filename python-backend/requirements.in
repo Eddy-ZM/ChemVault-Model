@@ -1,0 +1,14 @@
+# Direct requirements. Build Pillow from source with a C compiler, JPEG and zlib headers.
+# Use the upstream fix for GHSA-rr9w-vmjp-9cg9 until a patched release is available.
+# To refresh, run in this directory:
+# uv pip compile requirements.in --universal --python-version 3.11 --generate-hashes -o requirements.txt
+# For a source pin, keep "-c requirements.in" in the output and replace only the
+# Pillow URL line with its exact installed version. Keep the generated archive hash.
+fastapi==0.139.0
+uvicorn==0.51.0
+rdkit==2026.3.3
+h11==0.16.0
+idna==3.18
+Pillow @ https://github.com/python-pillow/Pillow/archive/f1d7ae17507a9131ee5f7599dd045a6ef4d40e08.tar.gz#sha256=df52016021bf423b62e56a09d5feb303d3ff429c320df4b2dbe7dff6bff25e05
+starlette==1.3.1
+anyio==4.16.0

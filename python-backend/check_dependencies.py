@@ -17,9 +17,11 @@ def audit():
     source = json.loads(pillow.read_text("direct_url.json") or "{}")
     if source:
         url = source["url"]
-        commit = re.fullmatch(r"https://codeload\.github\.com/python-pillow/Pillow/tar\.gz/([0-9a-f]{40})", url)
+        commit = re.fullmatch(
+            r"https://github\.com/python-pillow/Pillow/archive/([0-9a-f]{40})\.tar\.gz", url
+        )
         digest = source["archive_info"]["hashes"]["sha256"]
-        lock = Path(__file__).with_name("requirements.txt").read_text().splitlines()
+        lock = Path(__file__).with_name("requirements.in").read_text().splitlines()
         if not commit or f"Pillow @ {url}#sha256={digest}" not in lock:
             raise SystemExit("Unexpected Pillow source or archive hash")
         queries.append({"commit": commit[1]})

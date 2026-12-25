@@ -1,5 +1,6 @@
 import { Molecule } from 'openchemlib';
-import { generateStructure } from './generate.js';
+import { generateStructure, previewSmiles } from './generate.js';
+import { verifiedPreview } from './localDraft';
 import { emptyProperties } from './moleculeUtils';
 import type { LocalInput, LocalReply } from './localStructure';
 
@@ -11,14 +12,20 @@ self.onmessage = async ({ data }: MessageEvent<LocalInput>) => {
     const model = await generateStructure(data.smiles, {
       name: data.name,
       dimension: data.dimension,
+      stereoIndex: data.stereoIndex,
       resourceURL: '/vendor/openchemlib-9.26.0/resources.json'
     });
-    const molecule = Molecule.fromMolfile(model.sdf);
+    let molecule = Molecule.fromMolfile(model.sdf);
     if (data.verifySdf) {
+      const preview = verifiedPreview(data, previewSmiles);
       const original = Molecule.fromMolfile(data.verifySdf);
-      if (original.getIDCode() !== molecule.getIDCode() || original.getMolecularFormula().formula !== model.formula) {
+      const expected = preview ? Molecule.fromSmiles(preview.smiles) : molecule;
+      if (original.getIDCode() !== expected.getIDCode() || original.getMolecularFormula().formula !== model.formula) {
         throw new Error('The SMILES field does not match the coordinates. The current model is unchanged.');
       }
+      molecule = original;
+      model.stereo = preview;
+      if (preview) model.warning = 'The saved 3D coordinates use an assumed stereoisomer.';
       model.sdf = data.verifySdf;
       model.dimension = model.sdf.split(/\r?\n/, 2)[1].slice(20, 22) === '3D' ? 3 : 2;
     }

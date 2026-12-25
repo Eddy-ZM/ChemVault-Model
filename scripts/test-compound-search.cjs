@@ -15,6 +15,7 @@ const { searchSmiles } = require('../src/lib/chem/smiles.ts');
 const { onRequestGet } = require('../functions/api/chem/pubchem/search.ts');
 const { fetchStructure } = require('../src/lib/chem/pubchem.ts');
 const { graphToSmiles, sketchFromRecord } = require('../src/lib/chem/sketch.ts');
+const { exportedDraft, verifiedPreview } = require('../src/lib/chem/localDraft.ts');
 const names = require('../src/lib/chem/compound-names.json');
 if (oldLoader) require.extensions['.ts'] = oldLoader;
 else delete require.extensions['.ts'];
@@ -157,8 +158,8 @@ test('the service distinguishes an unavailable provider from a missing record', 
   assert.equal((await search('')).status, 400);
 });
 
-test('local generation preserves the selected isomer and labels a missing stereocentre', async () => {
-  const { generateStructure } = await import('../src/lib/chem/generate.js');
+test('local generation preserves the specified isomer and offers both previews for a missing stereocentre', async () => {
+  const { generateStructure, previewSmiles } = await import('../src/lib/chem/generate.js');
   const { Molecule } = await import('openchemlib');
   const smiles = 'C=C(C)[C@@H]1CC=C(C)C(=O)C1';
   const built = await generateStructure(smiles, { name: 'Carvone\ntrial' });
@@ -167,9 +168,37 @@ test('local generation preserves the selected isomer and labels a missing stereo
   assert.equal(built.sdf.split('\n')[0], 'Carvone trial');
   assert.equal(Molecule.fromMolfile(built.sdf).getIDCode(), Molecule.fromSmiles(smiles).getIDCode());
   assert.doesNotMatch(built.sdf, /PUBCHEM_COMPOUND_CID/);
-  const unspecified = await generateStructure('C=C(C)C1CC=C(C)C(=O)C1');
-  assert.equal(unspecified.dimension, 2);
-  assert.match(unspecified.warning, /stereo/i);
+  assert.equal(built.stereo, undefined);
+  assert.equal(exportedDraft(built.sdf).smiles, smiles);
+  const input = 'C=C(C)C1CC=C(C)C(=O)C1';
+  const ids = new Set();
+  for (const stereoIndex of [0, 1]) {
+    const model = await generateStructure(input, { stereoIndex });
+    assert.equal(model.dimension, 3);
+    assert.match(model.warning, /assumed stereo/i);
+    assert.equal(model.smiles, input);
+    assert.equal(model.stereo.index, stereoIndex);
+    assert.equal(model.stereo.count, 2);
+    assert.match(model.stereo.label, /^[RS]$/);
+    const draft = exportedDraft(model.sdf.replace(/\n/g, '\r\n'));
+    assert.equal(draft.smiles, input);
+    assert.deepEqual(verifiedPreview(draft, previewSmiles), model.stereo);
+    const id = Molecule.fromMolfile(draft.verifySdf).getIDCode();
+    assert.equal(id, Molecule.fromSmiles(model.stereo.smiles).getIDCode());
+    ids.add(id);
+    for (const change of [{ index: 1 - stereoIndex }, { count: 3 }, { smiles }, { truncated: true }, { label: '?' }]) {
+      const verifyStereo = JSON.stringify({ ...model.stereo, ...change });
+      if (verifyStereo !== draft.verifyStereo) {
+        assert.throws(() => verifiedPreview({ ...draft, verifyStereo }, previewSmiles), /does not match/);
+      }
+    }
+    assert.throws(() => exportedDraft(model.sdf + model.sdf), /Invalid stereoisomer/);
+  }
+  assert.equal(ids.size, 2);
+  assert.ok(ids.has(Molecule.fromSmiles(smiles).getIDCode()));
+  const diagram = await generateStructure(input, { dimension: '2d' });
+  assert.equal(diagram.dimension, 2);
+  assert.equal(diagram.stereo, undefined);
 });
 
 test('editable sketches round-trip substituents, stereochemistry, isotopes and disconnected atoms', async () => {

@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 // access or simulated chemistry results are needed to build custom structures.
 const label = 'Studio draft 17';
 const carvone = 'C=C(C)[C@@H]1CC=C(C)C(=O)C1';
+const openCarvone = 'C=C(C)C1CC=C(C)C(=O)C1';
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const privateRequests = new WeakMap<BrowserContext, string[]>();
 
@@ -14,7 +15,7 @@ test.beforeEach(async ({ context, baseURL }) => {
   context.on('request', request => {
     const target = new URL(request.url());
     if (target.pathname.startsWith('/api/chem/') ||
-        [label, carvone].some(value => decodeURIComponent(target.search).includes(value) || request.postData()?.includes(value))) {
+        [label, carvone, openCarvone].some(value => decodeURIComponent(target.search).includes(value) || request.postData()?.includes(value))) {
       leaked.push(target.pathname);
     }
   });
@@ -133,6 +134,51 @@ test('custom compound can be built, changed, exported and reopened without PubCh
   await button(page, 'Edit SMILES').click();
   await expect(entry).toHaveValue(carvone);
   expect(await exportSdf(page)).toBe(first);
+});
+
+test('stereoisomer previews preserve the draft and verify the selected 3D structure on import', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/molecule/?mode=smiles');
+  const entry = page.locator('#smiles-entry');
+  const selector = page.getByLabel('Preview stereoisomer');
+  const preview = page.locator('.studio-stereo');
+  await entry.fill(openCarvone);
+  await button(page, 'Build locally').click();
+  await expect(preview).toContainText('Assumed stereochemistry', { timeout: 20000 });
+  await expect(selector).toHaveValue('0');
+  const first = await exportSdf(page);
+  const tag = '>  <CHEMVAULT_STEREO_PREVIEW>\n';
+  const firstMetadata = first.split(tag)[1].split('\n')[0];
+  await entry.fill('CCN');
+  await selector.selectOption('1');
+  await expect(preview).toContainText('Preview 2', { timeout: 20000 });
+  await expect(entry).toHaveValue('CCN');
+  await expect(button(page, 'Edit this isomer')).toBeDisabled();
+  const second = await exportSdf(page);
+  const secondMetadata = second.split(tag)[1].split('\n')[0];
+  expect(second).toContain('>  <CHEMVAULT_SMILES>\n' + openCarvone);
+  expect(JSON.parse(secondMetadata).smiles).not.toBe(JSON.parse(firstMetadata).smiles);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  await button(page, 'Upload').click();
+  const open = async (text: string) => {
+    await page.locator('input[type=file]').setInputFiles({
+      name: 'preview.sdf', mimeType: 'chemical/x-mdl-sdfile', buffer: Buffer.from(text)
+    });
+    await button(page, 'Load File').click();
+  };
+  await open(second.replace(secondMetadata, firstMetadata));
+  await expect(page.locator('.studio-import [role=alert]')).toContainText('does not match');
+  expect(await exportSdf(page)).toBe(second);
+  await open(second);
+  await expect(page.locator('.studio-source')).toContainText('Imported 3D SDF');
+  await expect(selector).toHaveValue('1');
+  await button(page, 'Edit SMILES').click();
+  await expect(entry).toHaveValue(openCarvone);
+  await button(page, 'Edit this isomer').click();
+  await expect(entry).toHaveValue(JSON.parse(secondMetadata).smiles);
+  await button(page, 'Build locally').click();
+  await expect(preview).toHaveCount(0, { timeout: 20000 });
+  await expect(page.locator('.studio-source')).toContainText('Estimated 3D');
 });
 
 test('draw preserves a substituted ring, and an edited SMILES overrides the old sketch', async ({ page }) => {

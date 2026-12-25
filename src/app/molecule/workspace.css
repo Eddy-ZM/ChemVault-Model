@@ -156,6 +156,20 @@
 .studio-source strong { flex: none; max-width: 100%; font-weight: 400; }
 .studio-source strong[data-loaded=true] { color: var(--cv-success); font-weight: 600; }
 .studio-source span { overflow-wrap: anywhere; }
+.studio-stereo {
+  display: grid;
+  gap: 6px;
+  background: var(--cv-subtle);
+  border-inline-start: 3px solid var(--cv-primary);
+  padding: 10px 12px;
+  font-size: var(--cv-label);
+  overflow-wrap: anywhere;
+}
+.studio-stereo-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.studio-stereo-actions strong { margin-right: auto; }
+.studio-stereo-actions select.cv-field { width: auto; max-width: 100%; }
+.studio-stereo-actions .cv-btn { max-width: 100%; }
+.studio-stereo p { margin: 0; }
 .studio-controls fieldset { min-width: 0; flex-wrap: wrap; align-items: flex-end; }
 .studio-controls fieldset:disabled :is(.cv-btn,.cv-field) { color: var(--cv-disabled); }
 .studio-controls label {

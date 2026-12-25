@@ -134,14 +134,76 @@ function readSmiles(smiles) {
     'Use lowercase atoms and aromatic bonds only in aromatic rings.');
   const formula = mol.getMolecularFormula().formula;
   const id = mol.getIDCode();
-  const warning = unknownStereo ? 'Specify the stereochemistry to generate a 3D model without choosing an isomer.'
-    : smiles.includes('.') ? 'Disconnected components have no defined relative 3D positions.'
+  const warning = smiles.includes('.') ? 'Disconnected components have no defined relative 3D positions.'
     : metal ? 'Metal coordination geometry requires a separate model.'
     : mol.getAllAtoms() === 1 && !mol.getImplicitHydrogens(0) ? 'A single atom has no internal geometry.'
     : radical ? 'Local 3D generation does not support radicals.'
     : mol.getAllAtoms() > 80 || mol.getRotatableBondCount() > 16 ? 'This structure is too large or flexible for local 3D generation.'
     : '';
-  return { mol, id, formula, warning };
+  return { mol, id, formula, warning, unknownStereo };
+}
+
+// Only fill in unknown parities on a copy. Keep explicit centres and double
+// bonds, including those in partially specified inputs, tied to the same atoms.
+function choices(source) {
+  const { mol } = source;
+  const atoms = Array.from({length: mol.getAtoms()}, (_, i) => mol.getAtomParity(i));
+  const bonds = Array.from({length: mol.getBonds()}, (_, i) => mol.getBondParity(i));
+  const centres = atoms.flatMap((p, i) => p === Molecule.cAtomParityUnknown ? [i] : []);
+  const alkenes = bonds.flatMap((p, i) => p === Molecule.cBondParityUnknown ? [i] : []);
+  const size = centres.length + alkenes.length;
+  const variants = new Map();
+  // Bound both CPU work and list size. Include the complementary assignment
+  // early, even for molecules with many unspecified centres.
+  for (let n = 0; n < 2 ** Math.min(4, size); n++) {
+    const copy = mol.getCompactCopy();
+    copy.ensureHelperArrays(Molecule.cHelperCIP);
+    const bit = i => (i === 0 ? 0 : i < 4 ? (n >> i) & 1 : 0) ^ (n & 1);
+    const a = atoms.slice(), b = bonds.slice();
+    for (const j of alkenes) copy.setBondType(j, Molecule.cBondTypeDouble);
+    centres.forEach((i,k) => {
+      a[i] = bit(k) ? Molecule.cAtomParity2 : Molecule.cAtomParity1;
+      copy.setAtomParity(i, a[i], false);
+    });
+    alkenes.forEach((j,k) => {
+      b[j] = bit(centres.length+k) ? Molecule.cBondParityZor2 : Molecule.cBondParityEor1;
+      copy.setBondParity(j, b[j], false);
+    });
+    copy.setParitiesValid(0);
+    copy.setStereoBondsFromParity();
+    if (alkenes.length) copy.inventCoordinates();
+    // Recompute stereo from the drawing, discarding cached canonical IDs.
+    copy.invalidateHelperArrays(Molecule.cHelperBitsStereo);
+    copy.ensureHelperArrays(Molecule.cHelperCIP);
+    if (a.some((p,i) => p && copy.getAtomParity(i) !== p) ||
+        b.some((p,i) => p && copy.getBondParity(i) !== p)) continue;
+    const id = copy.getIDCode();
+    if (variants.has(id)) continue; // symmetry-equivalent assignments
+    const smiles = copy.toIsomericSmiles();
+    const verified = readSmiles(smiles);
+    if (verified.id !== id || verified.unknownStereo || verified.formula !== source.formula) continue;
+    const labels = [
+      ...centres.map(i => ['', 'R', 'S'][copy.getAtomCIPParity(i)]),
+      ...alkenes.map(i => ['', 'E', 'Z'][copy.getBondCIPParity(i)]),
+    ];
+    variants.set(id, { mol: copy, id, smiles, label: labels.every(Boolean) ? labels.join(', ') : '' });
+  }
+  return { variants: [...variants.values()], truncated: size > 4 };
+}
+
+function selectVariant(source, index) {
+  const { variants, truncated } = choices(source);
+  check(Number.isInteger(index) && variants[index], 'Choose an available stereoisomer.');
+  const { mol, id, smiles, label } = variants[index];
+  return { mol, id, formula: source.formula, stereo: { index, count: variants.length, smiles, truncated, label } };
+}
+
+// Recreate the expected assignment before trusting a re-opened file's metadata.
+export function previewSmiles(input, stereoIndex) {
+  check(typeof input === 'string' && input.length > 0 && input.length <= 4096);
+  const source = readSmiles(input);
+  check(source.unknownStereo && !source.warning, stereo);
+  return selectVariant(source, stereoIndex).stereo;
 }
 
 let parameters;
@@ -218,11 +280,12 @@ function writeSdf(mol, source, dimension, name, smiles, minimised = false) {
   }
   check(restored.getIDCode() === source.id && restored.getMolecularFormula().formula === source.formula,
     'The structure could not be preserved in V2000. Check charges and stereochemistry.');
-  return text + '>  <CHEMVAULT_SMILES>\n' + smiles + '\n\n$$$$\n';
+  const preview = source.stereo ? '>  <CHEMVAULT_STEREO_PREVIEW>\n' + JSON.stringify(source.stereo) + '\n\n' : '';
+  return text + '>  <CHEMVAULT_SMILES>\n' + smiles + '\n\n' + preview + '$$$$\n';
 }
 
 /** Generate a local V2000 record. A 2D record has no physical distance scale. */
-export async function generateStructure(input, { name, dimension = 'auto', resourceURL } = {}) {
+export async function generateStructure(input, { name, dimension = 'auto', resourceURL, stereoIndex = 0 } = {}) {
   const smiles = typeof input === 'string' ? input.trim() : '';
   check(smiles && smiles.length <= 4096, 'Enter one SMILES string of up to 4,096 characters.');
   check(dimension === 'auto' || dimension === '2d', 'Choose automatic generation or a 2D drawing.');
@@ -239,8 +302,11 @@ export async function generateStructure(input, { name, dimension = 'auto', resou
       }
       if (!warning) {
         try {
-          const { model, minimised } = conformer(mol);
-          const sdf = writeSdf(model, source, 3, name, smiles, minimised);
+          const target = source.unknownStereo ? selectVariant(source, stereoIndex) : source;
+          const { model, minimised } = conformer(target.mol);
+          const sdf = writeSdf(model, target, 3, name, smiles, minimised);
+          if (target.stereo) return { sdf, smiles, formula, dimension: 3, stereo: target.stereo,
+            warning: 'Assumed stereochemistry. This local 3D estimate shows one possible isomer. Verify it before use.' };
           return { sdf, smiles, formula, dimension: 3, warning: 'Locally estimated 3D conformer. Verify the geometry before use.' };
         } catch {
           warning = 'Could not verify a 3D conformer with the same structure and stereochemistry.';
@@ -248,7 +314,10 @@ export async function generateStructure(input, { name, dimension = 'auto', resou
       }
     }
     const sdf = writeSdf(mol, source, 2, name, smiles);
-    return { sdf, smiles, formula, dimension: 2, warning: warning ? warning + ' Showing a 2D diagram.' : '' };
+    // Previews also request 2D. Expose known limits without running a
+    // conformer calculation or treating a requested drawing as an error.
+    const limitation = { reason: warning || source.warning, unknownStereo: source.unknownStereo };
+    return { sdf, smiles, formula, dimension: 2, limitation, warning: warning ? warning + ' Showing a 2D diagram.' : '' };
   } catch (error) {
     if (error instanceof GenerationError) throw error;
     throw new GenerationError(invalid);

@@ -69,6 +69,7 @@ import { formatValue } from '@/lib/chem/moleculeUtils';
 import { beginQuantumCalculationJourney, durationBucket, trackProductEvent } from '@/lib/productTelemetry';
 
 type Metadata = {
+  stereo?: { smiles: string; label?: string };
   method?: string;
   name?: string;
   source?: string;
@@ -319,7 +320,8 @@ export function MoleculePropertiesPanel({ metadata, properties, loading, onCopy 
         <Detail label="Molecular weight" value={molecularWeight === 'N/A' ? 'N/A' : `${molecularWeight} g/mol`} />
       </dl>}
       {[smiles, inchi, inchiKey].some((value) => value !== 'N/A') && <div className="studio-identifiers">
-        <Identifier label="SMILES" value={smiles} onCopy={onCopy} />
+        <Identifier label={metadata?.stereo ? 'Input SMILES' : 'SMILES'} value={smiles} onCopy={onCopy} />
+        {metadata?.stereo && <Identifier label="Assumed 3D isomer" value={metadata.stereo.smiles} onCopy={onCopy} />}
         <Identifier label="InChI" value={inchi} onCopy={onCopy} />
         <Identifier label="InChIKey" value={inchiKey} onCopy={onCopy} />
       </div>}

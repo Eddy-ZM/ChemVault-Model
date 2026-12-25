@@ -9,6 +9,7 @@ import { createBrandedPngDataUrl } from '@/lib/chem/exportBranding';
 import { emptyProperties } from '@/lib/chem/moleculeUtils';
 import { normalizeSmiles } from '@/lib/chem/smiles';
 import { buildLocalStructure, exportedDraft, type LocalInput } from '@/lib/chem/localStructure';
+import type { StereoPreview } from '@/lib/chem/generate';
 import { isCompoundRecord, linkedCompound, matchingCids, normalizeCompoundQuery } from '@/lib/chem/compoundNames';
 import { fetchWithTimeout } from '@/lib/chem/http';
 import { checkUploadCoordinates, load3dmolScript, MoleculeViewerHandle } from '@/components/molecule/MoleculeViewer3D';
@@ -53,6 +54,7 @@ type CurrentMolecule = {
   fileName?: string | null;
   method?: string;
   warning?: string;
+  stereo?: StereoPreview;
 };
 
 type StructureState = {
@@ -260,24 +262,30 @@ export function MoleculeStudio() {
     };
   }, []);
 
-  const buildLocal = useCallback(async (input: LocalInput, mode: MoleculeMode, fileName?: string) => {
+  const buildLocal = useCallback(async (input: LocalInput, mode: MoleculeMode, fileName?: string, previewOnly = false) => {
     localTask.current?.abort();
     const controller = new AbortController();
     localTask.current = controller;
-    clearModeError(mode);
+    if (!previewOnly) clearModeError(mode);
     setBuilding(true);
     try {
       const result = await buildLocalStructure(input, controller.signal);
+      if (previewOnly && (result.dimension !== 3 || !result.stereo || result.stereo.index !== input.stereoIndex)) {
+        throw new Error('This isomer could not be built in 3D. The previous preview is unchanged.');
+      }
       await load3dmolScript();
       controller.signal.throwIfAborted();
       checkUploadCoordinates(result.sdf, 'sdf');
       const name = result.sdf.split(/\r?\n/, 1)[0];
       // Replace identity, coordinates and exports together. Deliberately
       // discard any public CID or properties of the previously loaded model.
-      setSmiles(result.smiles);
-      pushSmilesHistory(result.smiles);
-      setLocalName(name === 'Custom molecule' ? '' : name);
-      if (mode === 'upload') setPlanar(false);
+      // Switching previews is independent of the text/sketch draft and its undo history.
+      if (!previewOnly) {
+        setSmiles(result.smiles);
+        pushSmilesHistory(result.smiles);
+        setLocalName(name === 'Custom molecule' ? '' : name);
+        if (mode === 'upload') setPlanar(false);
+      }
       setProperties(result.properties);
       setPdbMeta(undefined);
       syncViewer(result.sdf, 'sdf');
@@ -286,13 +294,16 @@ export function MoleculeStudio() {
         method: input.verifySdf ? `Imported ${result.dimension}D SDF` :
           result.dimension === 3 ? 'Estimated 3D · OpenChemLib' : '2D diagram · OpenChemLib',
         warning: result.dimension === 2 ? result.warning : undefined,
+        stereo: result.stereo,
         structureData: result.sdf, structureFormat: 'sdf'
       });
     } catch (error) {
       if (controller.signal.aborted) {
         if (localTask.current === controller) toast('Build cancelled. The current model is unchanged.');
       } else {
-        setModeError(mode, error instanceof Error ? error.message : 'Local generation failed. Check the structure.');
+        const message = error instanceof Error ? error.message : 'Local generation failed. Check the structure.';
+        if (previewOnly) toast(message, 'error');
+        else setModeError(mode, message);
       }
     } finally {
       if (localTask.current === controller) {
@@ -326,7 +337,18 @@ export function MoleculeStudio() {
 
   const localControls = {
     name: localName, onNameChange: setLocalName, planar, onPlanarChange: setPlanar,
-    onBuild: (value: string) => buildLocal({ name: localName, smiles: value, dimension: planar ? '2d' : 'auto' }, activeMode)
+    onBuild: (value: string) => buildLocal({
+      name: localName, smiles: value, dimension: planar ? '2d' : 'auto',
+      stereoIndex: !planar && value.trim() === currentMolecule.smiles ? currentMolecule.stereo?.index : undefined
+    }, activeMode)
+  };
+
+  const preview = currentMolecule.stereo;
+  const switchIsomer = (index: number) => {
+    if (!preview || !currentMolecule.smiles || index === preview.index) return;
+    void buildLocal({
+      name: currentMolecule.name ?? '', smiles: currentMolecule.smiles, dimension: 'auto', stereoIndex: index
+    }, activeMode, currentMolecule.fileName ?? undefined, true);
   };
 
   const generate3DFromSmiles = useCallback(
@@ -981,6 +1003,36 @@ export function MoleculeStudio() {
                 }
               }}
             >
+              {preview && (
+                <section className="studio-stereo" aria-label="Stereoisomer preview">
+                  <div className="studio-stereo-actions">
+                    <strong>Assumed stereochemistry</strong>
+                    <select
+                      className="cv-field"
+                      aria-label="Preview stereoisomer"
+                      value={preview.index}
+                      disabled={Boolean(globalLoading) || preview.count < 2}
+                      onChange={event => switchIsomer(Number(event.target.value))}
+                    >
+                      {Array.from({ length: preview.count }, (_, index) => (
+                        <option key={index} value={index}>Isomer {index + 1} of {preview.count}</option>
+                      ))}
+                    </select>
+                    <button
+                      className="cv-btn" type="button"
+                      disabled={Boolean(globalLoading) || smiles !== currentMolecule.smiles}
+                      onClick={() => {
+                        updateSmilesDraft(preview.smiles);
+                        focusEditor();
+                      }}
+                    >Edit this isomer</button>
+                  </div>
+                  <p>The input leaves stereochemistry open. Switching changes only the 3D preview and its coordinates.
+                    {preview.truncated && ' More combinations exist than are shown here.'}
+                  </p>
+                  <p aria-live="polite">Preview {preview.index + 1}{preview.label && ' · ' + preview.label} · <code>{preview.smiles}</code></p>
+                </section>
+              )}
               <DisplayControls
                 disabled={!viewerReady}
                 representation={representation}

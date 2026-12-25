@@ -35,3 +35,29 @@ jobs:
       scan-args: |-
         --recursive
         ./
+
+  backend-dependencies:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: python-backend
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install and check the Python backend in isolation
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libjpeg-dev zlib1g-dev
+          python -m venv "$RUNNER_TEMP/backend"
+          source "$RUNNER_TEMP/backend/bin/activate"
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip check
+          python check_dependencies.py
